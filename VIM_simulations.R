@@ -4,53 +4,46 @@ library(ranger)
 library(kernlab)
 library(KRLS)
 
+source('./sim_settings.R')
+
 ################################################################################
 ##### Input
 ################################################################################
 
-# sample size
-n = 100
+# Choose the simulation scenarios (Number from 1 to 8)
+sim.num <- 3
 
-# Dimension of covariates (parameters for data-generation)
-p = 6
-sigma = 0.5
+# Sample size
+n <- 100
 
 # Define S1 and S2
-S1 <- c("X1", "X2", "X3", "X4", "X5", "X6")
-S2 <- c("X1", "X2", "X3", "X4", "X5")
+S1 <- c("W1", "W2", "W3", "W4", "W5")
+S2 <- c("W1", "W2", "W3", "W4")
 
 # Parameters for computation of one-step estimator
 sigma_kernel_S1 <- 0.1 # Parameter of Gaussian kernel for the covariates S1
 sigma_kernel_S2 <- 0.2 # Parameter of Gaussian kernel for the covariates S2
 
 ################################################################################
-##### Simulate the data (two covariates "X", treatment "A" and outcome "Y")
+##### Simulate the data
 ################################################################################
 
-# Data generating mechanisms (from Nie and Wager)
-get.params = function() {
-  X = matrix(runif(n*p, min=-1, max=1), n, p)
-  b = sin(pi * X[,1] * X[,2] * X[,3] * X[,4])
-  eta = 0.1
-  e = pmax(eta, pmin(sin(pi * X[,1] * X[,2] * X[,3] * X[,4]), 1-eta))
-  tau = (X[,1] + X[,2] + X[,3] + X[,4] ) / 2
-  list(X=X, b=b, tau=tau, e=e)
-}
+# Simulate the data from the chosen simulation scenario
+Qbar = sim.funs[[sim.num]][[1]]
+sim.data = sim.funs[[sim.num]][[2]]
 
-# Simulate the training data set
-params_train = get.params()
-A_train = rbinom(n, 1, params_train$e)
-Y_train = params_train$b + (A_train - 0.5) * params_train$tau + sigma * rnorm(n)
-X_train = data.frame(params_train$X)
-data_train = as.data.frame(cbind(Y_train, A_train, X_train))
+dt_train <- sim.data(n)
+W_train <- dt_train$W
+A_train <- dt_train$A
+Y_train <- dt_train$Y
+data_train = as.data.frame(cbind(Y_train, A_train, W_train))
 names(data_train)[1:2] <-  c("Y", "A")
 
-# Simulate the validation data set
-params_val = get.params()
-A_val = rbinom(n, 1, params_val$e)
-Y_val = params_val$b + (A_val - 0.5) * params_val$tau + sigma * rnorm(n)
-X_val = data.frame(params_val$X)
-data_val = as.data.frame(cbind(Y_val, A_val, X_val))
+dt_val <- sim.data(n)
+W_val <- dt_val$W
+A_val <- dt_val$A
+Y_val <- dt_val$Y  
+data_val = as.data.frame(cbind(Y_val, A_val, W_val))
 names(data_val)[1:2] <-  c("Y", "A")
 
 Z_train <- data_train[,-1]
@@ -76,8 +69,8 @@ S2_val <- data_val[names(data_val) %in% S2]
 
 # estimate the propensity
 gn_model = ranger(A ~ ., data=Z_train)
-gn_train = predict(gn_model,X_train)$predictions
-gn_val = predict(gn_model,X_val)$predictions
+gn_train = predict(gn_model,W_train)$predictions
+gn_val = predict(gn_model,W_val)$predictions
 
 # predict Y^1 and Y^0
 Qn_model <- ranger(Y ~ ., data=data_train)
