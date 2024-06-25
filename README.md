@@ -2,4 +2,4 @@
 Simulations for variable importance project
 
 Files:
-1. Sim.R files with simulations
+1. VIM_simulations.R files with simulations
