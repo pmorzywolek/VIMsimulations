@@ -16,8 +16,8 @@ p = 6
 sigma = 0.5
 
 # Define S1 and S2
-S1 <- c("X1", "X3", "X5")
-S2 <- c("X2", "X4", "X6")
+S1 <- c("X1", "X2", "X3", "X4", "X5", "X6")
+S2 <- c("X1", "X2", "X3", "X4", "X5")
 
 # Parameters for computation of one-step estimator
 sigma_kernel_S1 <- 0.1 # Parameter of Gaussian kernel for the covariates S1
