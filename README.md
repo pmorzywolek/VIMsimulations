@@ -1,5 +1,9 @@
 # VIM_simulations
-Simulations for variable importance project
+
+Simulations for variable importance project.
 
 Files:
-1. VIM_simulations.R files with simulations
+
+-   sim_settings.R - file containing the simulation settings taken from the paper "An Omnibus Non-Parametric Test of Equality in Distribution for Unknown Functions" by A. Luedtke et al.
+
+-   VIM_simulations.R - computation of the test
