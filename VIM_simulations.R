@@ -3,6 +3,7 @@
 library(ranger)
 library(kernlab)
 library(KRLS)
+library(SuperLearner)
 
 source('./sim_settings.R')
 
@@ -14,7 +15,7 @@ source('./sim_settings.R')
 sim.num <- 3
 
 # Sample size
-n <- 100
+n <- 200
 
 # Define S1 and S2
 S1 <- c("W1", "W2", "W3", "W4", "W5")
@@ -32,82 +33,61 @@ sigma_kernel_S2 <- 0.2 # Parameter of Gaussian kernel for the covariates S2
 Qbar = sim.funs[[sim.num]][[1]]
 sim.data = sim.funs[[sim.num]][[2]]
 
+# Simulate train dataset
 dt_train <- sim.data(n)
 W_train <- dt_train$W
 A_train <- dt_train$A
 Y_train <- dt_train$Y
-data_train = as.data.frame(cbind(Y_train, A_train, W_train))
-names(data_train)[1:2] <-  c("Y", "A")
 
+# Simulate test dataset
 dt_val <- sim.data(n)
 W_val <- dt_val$W
 A_val <- dt_val$A
 Y_val <- dt_val$Y  
-data_val = as.data.frame(cbind(Y_val, A_val, W_val))
-names(data_val)[1:2] <-  c("Y", "A")
 
-Z_train <- data_train[,-1]
-Z_a0_train <- Z_train
-Z_a0_train$A <- 0
-Z_a1_train <- Z_train
-Z_a1_train$A <- 1
-
-Z_val <- data_val[,-1]
-Z_a0_val <- Z_val
-Z_a0_val$A <- 0
-Z_a1_val <- Z_val
-Z_a1_val$A <- 1
-
-S1_train <- data_train[names(data_train) %in% S1]
-S2_train <- data_train[names(data_train) %in% S2]
-S1_val <- data_val[names(data_val) %in% S1]
-S2_val <- data_val[names(data_val) %in% S2]
+S1_train <- W_train[names(W_train) %in% S1]
+S2_train <- W_train[names(W_train) %in% S2]
+S1_val <- W_val[names(W_val) %in% S1]
+S2_val <- W_val[names(W_val) %in% S2]
 
 ################################################################################
 ##### Compute nuisance parameters
 ################################################################################
 
-# estimate the propensity
-gn_model = ranger(A ~ ., data=Z_train)
-gn_train = predict(gn_model,W_train)$predictions
-gn_val = predict(gn_model,W_val)$predictions
+SL.library=c('SL.glm', 'SL.ranger')
+n_A=length(A_train)
 
-# predict Y^1 and Y^0
-Qn_model <- ranger(Y ~ ., data=data_train)
-Q1n_train = predict(Qn_model,Z_a1_train)$predictions
-Q0n_train = predict(Qn_model,Z_a0_train)$predictions
-Q1n_val = predict(Qn_model,Z_a1_val)$predictions
-Q0n_val = predict(Qn_model,Z_a0_val)$predictions
+# Estimate the propensity score
+gn_val = SuperLearner(Y=A_train,X=W_train,newX=W_val,SL.library=SL.library,family='binomial')$SL.predict[,1]
+
+# Estimate outcome regressions
+Qn_train = tryCatch(SuperLearner(Y=Y_train,X=data.frame(W=W_train,A=A_train),newX=data.frame(W=rbind(W_train,W_train),A=rep(c(0,1),each=n_A)),SL.library=SL.library)$SL.predict[,1],error=function(e){print("all SL coefficients 0");rep(0,2*n)})
+Q0n_train = Qn_train[1:n]
+Q1n_train = Qn_train[(n+1):(2*n)]
+
+Qn_val = tryCatch(SuperLearner(Y=Y_train,X=data.frame(W=W_train,A=A_train),newX=data.frame(W=rbind(W_val,W_val),A=rep(c(0,1),each=n_A)),SL.library=SL.library)$SL.predict[,1],error=function(e){print("all SL coefficients 0");rep(0,2*n)})
+Q0n_val = Qn_val[1:n]
+Q1n_val = Qn_val[(n+1):(2*n)]
 
 # Compute CATE nuisance parameter (\nu_n)
 Tn_train <- Q1n_train - Q0n_train
 
-nuS1_model <- ranger(Tn_train ~ ., data=S1_train)
-nuS1_train = predict(nuS1_model,S1_train)$predictions
-nuS1_val = predict(nuS1_model,S1_val)$predictions
-
-nuS2_model <- ranger(Tn_train ~ ., data=S2_train)
-nuS2_train = predict(nuS2_model,S2_train)$predictions
-nuS2_val = predict(nuS2_model,S2_val)$predictions
+nuS1_val = SuperLearner(Y=Tn_train,X=S1_train,newX=S1_val,SL.library=SL.library)$SL.predict[,1]
+nuS2_val = SuperLearner(Y=Tn_train,X=S2_train,newX=S2_val,SL.library=SL.library)$SL.predict[,1]
 
 ################################################################################
-##### Compute CATE pseudooutcomes
+##### Compute CATE pseudooutcome
 ################################################################################
 
-psi_train <- data_train$A/gn_train * (data_train$Y - Q1n_train) - (1-data_train$A)/(1-gn_train) * (data_train$Y - Q0n_train) + Q1n_train - Q0n_train
-psi_val <- data_val$A/gn_val * (data_val$Y - Q1n_val) - (1-data_val$A)/(1-gn_val) * (data_val$Y - Q0n_val) + Q1n_val - Q0n_val
+### CATE pseudooutcome
+psi_val <- A_val/gn_val * (Y_val - Q1n_val) - (1-A_val)/(1-gn_val) * (Y_val - Q0n_val) + Q1n_val - Q0n_val
 
 ### Compute betas
-betaS1_train <- psi_train - nuS1_train
 betaS1_val <- psi_val - nuS1_val
-betaS2_train <- psi_train - nuS2_train
 betaS2_val <- psi_val - nuS2_val
 
 ### Compute alphas
-alphaS1_train <- nuS1_train
 alphaS1_val <- nuS1_val
-
-alphaS2_train <- nuS2_train
 alphaS2_val <- nuS2_val
 
 ################################################################################
@@ -152,7 +132,7 @@ term_betaS1_alphaS2 <- t(betaS1_val) %*% t(W_S1) %*% kernelMatrix_val %*% alphaS
 term_S1_S2 <- term_alphaS1_alphaS2 + term_betaS1_betaS2 + term_betaS2_alphaS1 + term_betaS1_alphaS2
 
 one_step_RKHSnorm_sq <- (term_S1_S1 + term_S2_S2 - 2 * term_S1_S2) / n^2
-one_step_RKHSnorm_sq
+one_step_RKHSnorm <-sqrt(one_step_RKHSnorm_sq)
 
 ################################################################################
 ##### Compute the threshold using bootstrap
@@ -203,12 +183,12 @@ for (i in 1:n_boot){
 
 # Compute the threshold estimate
 zeta_hat <- quantile(boot, 1-alpha)
-zeta_hat
 
 # Compute the (1-alpha)-level confidence interval using the bootstrap
-CI_low <- sqrt(one_step_RKHSnorm_sq) - sqrt(zeta_hat / n)
-CI_up <- sqrt(one_step_RKHSnorm_sq) + sqrt(zeta_hat / n)
+CI_low <- one_step_RKHSnorm - sqrt(zeta_hat / n)
+CI_up <- one_step_RKHSnorm + sqrt(zeta_hat / n)
 CI_low
+one_step_RKHSnorm
 CI_up
 
 
