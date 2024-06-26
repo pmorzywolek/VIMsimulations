@@ -25,6 +25,12 @@ S2 <- c("W1", "W2", "W3", "W4")
 sigma_kernel_S1 <- 0.1 # Parameter of Gaussian kernel for the covariates S1
 sigma_kernel_S2 <- 0.2 # Parameter of Gaussian kernel for the covariates S2
 
+# Set the level of the test
+alpha <- 0.05
+
+# Set the number of bootstrap samples.
+n_boot <- 1000
+
 ################################################################################
 ##### Simulate the data
 ################################################################################
@@ -140,14 +146,8 @@ one_step_RKHSnorm <-sqrt(one_step_RKHSnorm_sq)
 
 ### Reject H0 if test statistic is larger than the threshold.
 
-# Set the level of the test
-alpha <- 0.05
-
-# Set the number of bootstrap samples.
-n_boot <- 1000
-boot <- c()
-
 # Compute the bootstrap
+boot <- c()
 for (i in 1:n_boot){
 
   # Weights are given as a difference of the empirical distribution of bootstrapped sample and the empirical distribution of the original sample.
@@ -190,10 +190,4 @@ CI_up <- one_step_RKHSnorm + sqrt(zeta_hat / n)
 CI_low
 one_step_RKHSnorm
 CI_up
-
-
-
-
-
-
 
