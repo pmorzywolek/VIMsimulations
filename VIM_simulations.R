@@ -1,6 +1,5 @@
 
 # load the packages
-library(ranger)
 library(kernlab)
 library(KRLS)
 library(SuperLearner)
