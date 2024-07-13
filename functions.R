@@ -5,6 +5,42 @@ library(SuperLearner)
 
 # Functions for computing the test
 
+comp_nuisance_params_ranger = function(Y,A,W,newW,S1,S2){
+  
+  S1_train <- W[names(W) %in% S1]
+  S2_train <- W[names(W) %in% S2]
+  S1_val <- newW[names(newW) %in% S1]
+  S2_val <- newW[names(newW) %in% S2]
+  
+  n_A=length(A)
+  
+  # Estimate the propensity score
+  gn_val = predict(ranger(y=A,x=W), newW)$predict
+  #gn_val = SuperLearner(Y=A,X=W,newX=newW,SL.library=SL.library,family='binomial')$SL.predict[,1]
+  
+  # Estimate outcome regressions
+  Qn_train = predict(ranger(y=Y,x=data.frame(W=W,A=A)), data.frame(W=rbind(W,W),A=rep(c(0,1),each=n_A)))$predict
+  #Qn_train = tryCatch(SuperLearner(Y=Y,X=data.frame(W=W,A=A),newX=data.frame(W=rbind(W,W),A=rep(c(0,1),each=n_A)),SL.library=SL.library)$SL.predict[,1],error=function(e){print("all SL coefficients 0");rep(0,2*n)})
+  Q0n_train = Qn_train[1:n]
+  Q1n_train = Qn_train[(n+1):(2*n)]
+  
+  Qn_val = predict(ranger(y=Y,x=data.frame(W=W,A=A)), data.frame(W=rbind(newW,newW),A=rep(c(0,1),each=n_A)))$predict
+  #Qn_val = tryCatch(SuperLearner(Y=Y,X=data.frame(W=W,A=A),newX=data.frame(W=rbind(newW,newW),A=rep(c(0,1),each=n_A)),SL.library=SL.library)$SL.predict[,1],error=function(e){print("all SL coefficients 0");rep(0,2*n)})
+  Q0n_val = Qn_val[1:n]
+  Q1n_val = Qn_val[(n+1):(2*n)]
+  
+  # Compute CATE nuisance parameter (\nu_n)
+  Tn_train <- Q1n_train - Q0n_train
+  
+  nuS1_val = predict(ranger(y=Tn_train,x=S1_train), S1_val)$predict
+  nuS2_val = predict(ranger(y=Tn_train,x=S2_train), S2_val)$predict
+  #nuS1_val = SuperLearner(Y=Tn_train,X=S1_train,newX=S1_val,SL.library=SL.library)$SL.predict[,1]
+  #nuS2_val = SuperLearner(Y=Tn_train,X=S2_train,newX=S2_val,SL.library=SL.library)$SL.predict[,1]
+  
+  my_list <- list(gn = gn_val,Q0n = Q0n_val,Q1n = Q1n_val,nuS1 = nuS1_val,nuS2 = nuS2_val)
+  return(my_list)
+}
+
 comp_nuisance_params = function(Y,A,W,newW,S1,S2,SL.library=c('SL.glm', 'SL.ranger')){
   
   S1_train <- W[names(W) %in% S1]
@@ -156,7 +192,8 @@ test_gamma = function(S1,S2,sigma_kernel_S1,sigma_kernel_S2,n,n.sims,sim.num,n.b
     ##### Compute nuisance parameters and pseudooutcome
     ################################################################################
     
-    nuisance_parameters <- comp_nuisance_params(Y=Y_train,A=A_train,W=W_train,newW=W_val,S1=S1,S2=S2,SL.library=SL.library) 
+    nuisance_parameters <- comp_nuisance_params_ranger(Y=Y_train,A=A_train,W=W_train,newW=W_val,S1=S1,S2=S2) 
+    #nuisance_parameters <- comp_nuisance_params(Y=Y_train,A=A_train,W=W_train,newW=W_val,S1=S1,S2=S2,SL.library=SL.library) 
     gn_val <- nuisance_parameters$gn
     Q1n_val <- nuisance_parameters$Q1n
     Q0n_val <- nuisance_parameters$Q0n

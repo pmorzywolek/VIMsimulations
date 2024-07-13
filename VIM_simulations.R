@@ -11,18 +11,20 @@ source('./functions.R')
 ##### Input
 ################################################################################
 
+start.time <- Sys.time()
+
 # Choose the simulation scenarios (Number from 1 to 8)
-sim.num <- 1
+sim.num <- 5
 
 # Sample size
 n <- 200
 
 # Number of simulations to compute the probability of rejection
-n.sims <- 4
+n.sims <- 5
 
 # Define S1 and S2
 S1 <- c("W1", "W2", "W3", "W4", "W5")
-S2 <- c("W1", "W2", "W3", "W4")
+S2 <- c("W2", "W3", "W4", "W5")
 
 # Parameters for computation of one-step estimator
 sigma_kernel_S1 <- 0.1 # Parameter of Gaussian kernel for the covariates S1
@@ -35,9 +37,14 @@ alpha <- 0.05
 n_boot <- 1000
 
 # Set-up the library of models for the SuperLearner
-SL.library=c('SL.glm', 'SL.ranger')
+SL.library=c('SL.ranger')
 
 prob_of_rejection <- test_gamma(S1=S1,S2=S2,sigma_kernel_S1=sigma_kernel_S1,sigma_kernel_S2=sigma_kernel_S2,n=n,n.sims=n.sims,sim.num=sim.num,n.boot=n_boot,alpha=alpha,SL.library=SL.library)
+prob_of_rejection
+
+end.time <- Sys.time()
+time.taken <- end.time - start.time
+time.taken
 
 
 
