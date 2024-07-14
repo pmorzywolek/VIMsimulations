@@ -257,4 +257,86 @@ test_gamma = function(S1,S2,sigma_kernel_S1,sigma_kernel_S2,n,n.sims,sim.num,n.b
 }
 
 
+test_gamma_HPC = function(S1,S2,sigma_kernel_S1,sigma_kernel_S2,n,sim.num,n.boot,alpha){
+  
+    ################################################################################
+    ##### Simulate the data
+    ################################################################################
+    
+    # Simulate the data from the chosen simulation scenario
+    Qbar = sim.funs[[sim.num]][[1]]
+    sim.data = sim.funs[[sim.num]][[2]]
+    
+    # Simulate train dataset
+    dt_train <- sim.data(n)
+    W_train <- dt_train$W
+    A_train <- dt_train$A
+    Y_train <- dt_train$Y
+    
+    # Simulate test dataset
+    dt_val <- sim.data(n)
+    W_val <- dt_val$W
+    A_val <- dt_val$A
+    Y_val <- dt_val$Y  
+    
+    S1_train <- W_train[names(W_train) %in% S1]
+    S2_train <- W_train[names(W_train) %in% S2]
+    S1_val <- W_val[names(W_val) %in% S1]
+    S2_val <- W_val[names(W_val) %in% S2]
+    
+    ################################################################################
+    ##### Compute nuisance parameters and pseudooutcome
+    ################################################################################
+    
+    nuisance_parameters <- comp_nuisance_params_ranger(Y=Y_train,A=A_train,W=W_train,newW=W_val,S1=S1,S2=S2) 
+    #nuisance_parameters <- comp_nuisance_params(Y=Y_train,A=A_train,W=W_train,newW=W_val,S1=S1,S2=S2,SL.library=SL.library) 
+    gn_val <- nuisance_parameters$gn
+    Q1n_val <- nuisance_parameters$Q1n
+    Q0n_val <- nuisance_parameters$Q0n
+    nuS1_val <- nuisance_parameters$nuS1
+    nuS2_val <- nuisance_parameters$nuS2
+    
+    ### CATE pseudooutcome
+    psi_val <- A_val/gn_val * (Y_val - Q1n_val) - (1-A_val)/(1-gn_val) * (Y_val - Q0n_val) + Q1n_val - Q0n_val
+    
+    ### Compute betas
+    betaS1_val <- psi_val - nuS1_val
+    betaS2_val <- psi_val - nuS2_val
+    
+    ### Compute alphas
+    alphaS1_val <- nuS1_val
+    alphaS2_val <- nuS2_val
+    
+    ################################################################################
+    ##### Compute the squared RKHS norm of the one-step estimator
+    ################################################################################
+    
+    ### One-step estimator for kernel conditional mean embedding
+    # Initiate the Gaussian kernels (for each covariate)
+    rbfkernel_S1 <- rbfdot(sigma = sigma_kernel_S1)
+    rbfkernel_S2 <- rbfdot(sigma = sigma_kernel_S2)
+    
+    # Compute the Gram matrix for K_S1, K_S2 and K
+    kernelMatrixS1_val <- kernelMatrix(rbfkernel_S1, as.matrix(S1_val))
+    kernelMatrixS2_val <- kernelMatrix(rbfkernel_S2, as.matrix(S2_val))
+    kernelMatrix_val <- kernelMatrixS1_val * kernelMatrixS2_val
+    
+    ### Compute kernel conditional mean embedding using kernel ridge regression
+    W_S1 <- comp_KRR_matrix(W = W_val, S = S1, kernelMatrix.S = kernelMatrixS1_val, sigma_kernel_S = sigma_kernel_S1)
+    W_S2 <- comp_KRR_matrix(W = W_val, S = S2, kernelMatrix.S = kernelMatrixS2_val, sigma_kernel_S = sigma_kernel_S2)
+    
+    # Compute the RKHS norm of the one-step estimator
+    one_step_RKHSnorm <-  comp_one_step_RKHSnorm(alphaS1 = alphaS1_val,alphaS2 = alphaS2_val,betaS1 = betaS1_val,betaS2 = betaS2_val,kernelMatrix = kernelMatrix_val,W_S1 = W_S1,W_S2 = W_S2)
+    
+    ################################################################################
+    ##### Compute the threshold using bootstrap
+    ################################################################################
+    
+    # Compute the threshold estimate using bootstrap
+    zeta_hat <- comp_zeta_hat(alphaS1 = alphaS1_val,alphaS2 = alphaS2_val,betaS1 = betaS1_val,betaS2 = betaS2_val,kernelMatrix = kernelMatrix_val,W_S1 = W_S1,W_S2 = W_S2,n_boot = n_boot, alpha = alpha)
+    
+    my_list <- list(one_step_RKHSnorm = one_step_RKHSnorm,zeta_hat = zeta_hat)
+    return(my_list)
+}
+
 
