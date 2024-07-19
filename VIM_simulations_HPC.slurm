@@ -1,11 +1,11 @@
 #!/bin/bash
 
 
-#SBATCH --array=[1-1]
+#SBATCH --array=[1-4]
 #SBATCH --nodes=1
 #SBATCH --output=Rout/par-%J.out
 #SBATCH --error=Rout/par-%J.err
-#SBATCH --cpus-per-task=1
+#SBATCH --cpus-per-task=8
 
 ## turn on e-mail notification
 #SBATCH --mail-type=ALL

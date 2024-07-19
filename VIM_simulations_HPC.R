@@ -2,7 +2,7 @@
 
 # load the packages
 library(kernlab)
-library(KRLS)
+library(KRLS2)
 library(ranger)
 library(foreach)
 library(doParallel)
@@ -20,16 +20,18 @@ touse <- as.numeric(Sys.getenv('SLURM_ARRAY_TASK_ID'))
 this_time = touse 
 
 # Set number of cores
-registerDoParallel(2)
+registerDoParallel(8)
 
 # Choose the simulation scenarios (Number from 1 to 8)
 sim.num <- 5
 
 # Number of simulations to compute the probability of rejection
-n.sims <- 10
+n.sims <- 1000
 
 # Sample size
-n <- 100
+n_list <- c(125,250,500,1000)
+n <- n_list[this_time]
+#n <- 500
 
 # Define S1 and S2
 S1 <- c("W1", "W2", "W3", "W4", "W5")

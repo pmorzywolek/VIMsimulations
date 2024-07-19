@@ -1,6 +1,6 @@
 
 library(kernlab)
-library(KRLS)
+library(KRLS2)
 library(SuperLearner)
 library(ranger)
 library(foreach)
@@ -78,36 +78,35 @@ comp_nuisance_params = function(Y,A,W,newW,S1,S2,SL.library=c('SL.glm', 'SL.rang
 
 
 # Compute KRR (Kernel Ridge Regression) matrix
-comp_KRR_matrix = function(W, S, kernelMatrix.S, sigma_kernel_S){
+comp_KRR_matrix = function(W, S, kernelMatrix.S, sigma_kernel_S, betaS){
   
   X_S <- W[names(W) %in% S]
-  
-  W_S <- c()
-  for (i in 1:ncol(kernelMatrix.S)) {
-    W_S <- cbind(W_S, krls(X_S, kernelMatrix.S[,i], sigma = sigma_kernel_S)$coeffs)
-  }
-  return(W_S)
+  Y_S <- kernelMatrix.S %*% betaS
+    
+  betaS_W_S <- KRLS2::krls(X_S, Y_S, sigma = sigma_kernel_S,truncate = TRUE)$coeffs
+
+  return(betaS_W_S)
 }
 
 
 
 # Compute RKHS norm of the one-step estimator of gamma
-comp_one_step_RKHSnorm = function(alphaS1,alphaS2,betaS1,betaS2,kernelMatrix,W_S1,W_S2){
+comp_one_step_RKHSnorm = function(alphaS1,alphaS2,betaS1_W_S1,betaS2_W_S2,kernelMatrix){
   
   term_alphaS1_alphaS1 <-  t(alphaS1) %*% kernelMatrix %*% alphaS1
-  term_betaS1_betaS1 <- t(betaS1) %*% t(W_S1) %*% kernelMatrix %*% W_S1 %*% betaS1
-  term_betaS1_alphaS1 <- t(betaS1) %*% t(W_S1) %*% kernelMatrix %*% alphaS1
+  term_betaS1_betaS1 <- t(betaS1_W_S1) %*% kernelMatrix %*% betaS1_W_S1 
+  term_betaS1_alphaS1 <- t(betaS1_W_S1) %*% kernelMatrix %*% alphaS1
   term_S1_S1 <- term_alphaS1_alphaS1 + term_betaS1_betaS1 + 2 * term_betaS1_alphaS1
   
   term_alphaS2_alphaS2 <-  t(alphaS2) %*% kernelMatrix %*% alphaS2
-  term_betaS2_betaS2 <- t(betaS2) %*% t(W_S2) %*% kernelMatrix %*% W_S2 %*% betaS2
-  term_betaS2_alphaS2 <- t(betaS2) %*% t(W_S2) %*% kernelMatrix %*% alphaS2
+  term_betaS2_betaS2 <- t(betaS2_W_S2) %*% kernelMatrix %*% betaS2_W_S2 
+  term_betaS2_alphaS2 <- t(betaS2_W_S2) %*% kernelMatrix %*% alphaS2
   term_S2_S2 <- term_alphaS2_alphaS2 + term_betaS2_betaS2 + 2 * term_betaS2_alphaS2
   
   term_alphaS1_alphaS2 <-  t(alphaS1) %*% kernelMatrix %*% alphaS2
-  term_betaS1_betaS2 <- t(betaS1) %*% t(W_S1) %*% kernelMatrix %*% W_S2 %*% betaS2
-  term_betaS2_alphaS1 <- t(betaS2) %*% t(W_S2) %*% kernelMatrix %*% alphaS1
-  term_betaS1_alphaS2 <- t(betaS1) %*% t(W_S1) %*% kernelMatrix %*% alphaS2
+  term_betaS1_betaS2 <- t(betaS1_W_S1) %*% kernelMatrix %*% betaS2_W_S2 
+  term_betaS2_alphaS1 <- t(betaS2_W_S2) %*% kernelMatrix %*% alphaS1
+  term_betaS1_alphaS2 <- t(betaS1_W_S1) %*% kernelMatrix %*% alphaS2
   term_S1_S2 <- term_alphaS1_alphaS2 + term_betaS1_betaS2 + term_betaS2_alphaS1 + term_betaS1_alphaS2
   
   one_step_RKHSnorm_sq <- (term_S1_S1 + term_S2_S2 - 2 * term_S1_S2) / n^2
@@ -118,7 +117,7 @@ comp_one_step_RKHSnorm = function(alphaS1,alphaS2,betaS1,betaS2,kernelMatrix,W_S
 
 
 # Compute zeta_hat via bootstrap
-comp_zeta_hat = function(alphaS1,alphaS2,betaS1,betaS2,kernelMatrix,W_S1,W_S2,n_boot, alpha){
+comp_zeta_hat = function(alphaS1,alphaS2,betaS1_W_S1,betaS2_W_S2,kernelMatrix,n_boot,alpha){
   
   # Compute the bootstrap
   boot <- c()
@@ -128,28 +127,28 @@ comp_zeta_hat = function(alphaS1,alphaS2,betaS1,betaS2,kernelMatrix,W_S1,W_S2,n_
     wgt = c(rmultinom(1,n,rep(1/n,n))-1)
     
     # Compute the squared RKHS norm of the bootstrap approximation of the Gaussian element.
-    ### Compute betas tilde
-    betaS1tilde <- wgt * betaS1
-    betaS2tilde <- wgt * betaS2
+    ### Compute betas W_S tilde
+    betaS1_W_S1_tilde <- wgt * betaS1_W_S1
+    betaS2_W_S2_tilde <- wgt * betaS2_W_S2
     
-    ### Compute alphas
+    ### Compute alphas tilde
     alphaS1tilde <- wgt * alphaS1
     alphaS2tilde <- wgt * alphaS2
     
     term_alphaS1tilde_alphaS1tilde <-  t(alphaS1tilde) %*% kernelMatrix %*% alphaS1tilde
-    term_betaS1tilde_betaS1tilde <- t(betaS1tilde) %*% t(W_S1) %*% kernelMatrix %*% W_S1 %*% betaS1tilde
-    term_betaS1tilde_alphaS1tilde <- t(betaS1tilde) %*% t(W_S1) %*% kernelMatrix %*% alphaS1tilde
+    term_betaS1tilde_betaS1tilde <- t(betaS1_W_S1_tilde) %*% kernelMatrix %*% betaS1_W_S1_tilde
+    term_betaS1tilde_alphaS1tilde <- t(betaS1_W_S1_tilde) %*% kernelMatrix %*% alphaS1tilde
     term_S1tilde_S1tilde <- term_alphaS1tilde_alphaS1tilde + term_betaS1tilde_betaS1tilde + 2 * term_betaS1tilde_alphaS1tilde
     
     term_alphaS2tilde_alphaS2tilde <-  t(alphaS2tilde) %*% kernelMatrix %*% alphaS2tilde
-    term_betaS2tilde_betaS2tilde <- t(betaS2tilde) %*% t(W_S2) %*% kernelMatrix %*% W_S2 %*% betaS2tilde
-    term_betaS2tilde_alphaS2tilde <- t(betaS2tilde) %*% t(W_S2) %*% kernelMatrix %*% alphaS2tilde
+    term_betaS2tilde_betaS2tilde <- t(betaS2_W_S2_tilde) %*% kernelMatrix %*% betaS2_W_S2_tilde
+    term_betaS2tilde_alphaS2tilde <- t(betaS2_W_S2_tilde) %*% kernelMatrix %*% alphaS2tilde
     term_S2tilde_S2tilde <- term_alphaS2tilde_alphaS2tilde + term_betaS2tilde_betaS2tilde + 2 * term_betaS2tilde_alphaS2tilde
     
     term_alphaS1tilde_alphaS2tilde <-  t(alphaS1tilde) %*% kernelMatrix %*% alphaS2tilde
-    term_betaS1tilde_betaS2tilde <- t(betaS1tilde) %*% t(W_S1) %*% kernelMatrix %*% W_S2 %*% betaS2tilde
-    term_betaS2tilde_alphaS1tilde <- t(betaS2tilde) %*% t(W_S2) %*% kernelMatrix %*% alphaS1tilde
-    term_betaS1tilde_alphaS2tilde <- t(betaS1tilde) %*% t(W_S1) %*% kernelMatrix %*% alphaS2tilde
+    term_betaS1tilde_betaS2tilde <- t(betaS1_W_S1_tilde) %*% kernelMatrix %*% betaS2_W_S2_tilde 
+    term_betaS2tilde_alphaS1tilde <- t(betaS2_W_S2_tilde) %*% kernelMatrix %*% alphaS1tilde
+    term_betaS1tilde_alphaS2tilde <- t(betaS1_W_S1_tilde) %*% kernelMatrix %*% alphaS2tilde
     term_S1tilde_S2tilde <- term_alphaS1tilde_alphaS2tilde + term_betaS1tilde_betaS2tilde + term_betaS2tilde_alphaS1tilde + term_betaS1tilde_alphaS2tilde
     
     boot <- c( boot, (term_S1tilde_S1tilde + term_S2tilde_S2tilde - 2 * term_S1tilde_S2tilde) / n )
@@ -229,18 +228,18 @@ test_gamma = function(S1,S2,sigma_kernel_S1,sigma_kernel_S2,n,n.sims,sim.num,n.b
     kernelMatrix_val <- kernelMatrixS1_val * kernelMatrixS2_val
     
     ### Compute kernel conditional mean embedding using kernel ridge regression
-    W_S1 <- comp_KRR_matrix(W = W_val, S = S1, kernelMatrix.S = kernelMatrixS1_val, sigma_kernel_S = sigma_kernel_S1)
-    W_S2 <- comp_KRR_matrix(W = W_val, S = S2, kernelMatrix.S = kernelMatrixS2_val, sigma_kernel_S = sigma_kernel_S2)
+    betaS1_W_S1_val <- comp_KRR_matrix(W = W_val, S = S1, kernelMatrix.S = kernelMatrixS1_val, sigma_kernel_S = sigma_kernel_S1, betaS = betaS1_val)
+    betaS2_W_S2_val <- comp_KRR_matrix(W = W_val, S = S2, kernelMatrix.S = kernelMatrixS2_val, sigma_kernel_S = sigma_kernel_S2, betaS = betaS2_val)
     
     # Compute the RKHS norm of the one-step estimator
-    one_step_RKHSnorm <-  comp_one_step_RKHSnorm(alphaS1 = alphaS1_val,alphaS2 = alphaS2_val,betaS1 = betaS1_val,betaS2 = betaS2_val,kernelMatrix = kernelMatrix_val,W_S1 = W_S1,W_S2 = W_S2)
+    one_step_RKHSnorm <-  comp_one_step_RKHSnorm(alphaS1 = alphaS1_val,alphaS2 = alphaS2_val,betaS1_W_S1 = betaS1_W_S1_val,betaS2_W_S2 = betaS2_W_S2_val,kernelMatrix = kernelMatrix_val)
     
     ################################################################################
     ##### Compute the threshold using bootstrap
     ################################################################################
     
     # Compute the threshold estimate using bootstrap
-    zeta_hat <- comp_zeta_hat(alphaS1 = alphaS1_val,alphaS2 = alphaS2_val,betaS1 = betaS1_val,betaS2 = betaS2_val,kernelMatrix = kernelMatrix_val,W_S1 = W_S1,W_S2 = W_S2,n_boot = n_boot, alpha = alpha)
+    zeta_hat <- comp_zeta_hat(alphaS1 = alphaS1_val,alphaS2 = alphaS2_val,betaS1_W_S1 = betaS1_W_S1_val,betaS2_W_S2 = betaS2_W_S2_val,kernelMatrix = kernelMatrix_val,n_boot = n_boot, alpha = alpha)
     
     # Compute the (1-alpha)-level confidence interval using the bootstrap
     CI_low <- one_step_RKHSnorm - sqrt(zeta_hat / n)
@@ -325,18 +324,18 @@ test_gamma_HPC = function(S1,S2,sigma_kernel_S1,sigma_kernel_S2,n,sim.num,n.boot
     kernelMatrix_val <- kernelMatrixS1_val * kernelMatrixS2_val
     
     ### Compute kernel conditional mean embedding using kernel ridge regression
-    W_S1 <- comp_KRR_matrix(W = W_val, S = S1, kernelMatrix.S = kernelMatrixS1_val, sigma_kernel_S = sigma_kernel_S1)
-    W_S2 <- comp_KRR_matrix(W = W_val, S = S2, kernelMatrix.S = kernelMatrixS2_val, sigma_kernel_S = sigma_kernel_S2)
+    betaS1_W_S1_val <- comp_KRR_matrix(W = W_val, S = S1, kernelMatrix.S = kernelMatrixS1_val, sigma_kernel_S = sigma_kernel_S1, betaS = betaS1_val)
+    betaS2_W_S2_val <- comp_KRR_matrix(W = W_val, S = S2, kernelMatrix.S = kernelMatrixS2_val, sigma_kernel_S = sigma_kernel_S2, betaS = betaS2_val)
     
     # Compute the RKHS norm of the one-step estimator
-    one_step_RKHSnorm <-  comp_one_step_RKHSnorm(alphaS1 = alphaS1_val,alphaS2 = alphaS2_val,betaS1 = betaS1_val,betaS2 = betaS2_val,kernelMatrix = kernelMatrix_val,W_S1 = W_S1,W_S2 = W_S2)
+    one_step_RKHSnorm <-  comp_one_step_RKHSnorm(alphaS1 = alphaS1_val,alphaS2 = alphaS2_val,betaS1_W_S1 = betaS1_W_S1_val,betaS2_W_S2 = betaS2_W_S2_val,kernelMatrix = kernelMatrix_val)
     
     ################################################################################
     ##### Compute the threshold using bootstrap
     ################################################################################
     
     # Compute the threshold estimate using bootstrap
-    zeta_hat <- comp_zeta_hat(alphaS1 = alphaS1_val,alphaS2 = alphaS2_val,betaS1 = betaS1_val,betaS2 = betaS2_val,kernelMatrix = kernelMatrix_val,W_S1 = W_S1,W_S2 = W_S2,n_boot = n_boot, alpha = alpha)
+    zeta_hat <- comp_zeta_hat(alphaS1 = alphaS1_val,alphaS2 = alphaS2_val,betaS1_W_S1 = betaS1_W_S1_val,betaS2_W_S2 = betaS2_W_S2_val,kernelMatrix = kernelMatrix_val,n_boot = n_boot, alpha = alpha)
     
     my_list <- list(one_step_RKHSnorm = one_step_RKHSnorm,zeta_hat = zeta_hat)
     return(my_list)
@@ -416,19 +415,19 @@ test_gamma_HPC2 = function(S1,S2,sigma_kernel_S1,sigma_kernel_S2,n,n.sims,sim.nu
     kernelMatrix_val <- kernelMatrixS1_val * kernelMatrixS2_val
 
     ### Compute kernel conditional mean embedding using kernel ridge regression
-    W_S1 <- comp_KRR_matrix(W = W_val, S = S1, kernelMatrix.S = kernelMatrixS1_val, sigma_kernel_S = sigma_kernel_S1)
-    W_S2 <- comp_KRR_matrix(W = W_val, S = S2, kernelMatrix.S = kernelMatrixS2_val, sigma_kernel_S = sigma_kernel_S2)
-
+    betaS1_W_S1_val <- comp_KRR_matrix(W = W_val, S = S1, kernelMatrix.S = kernelMatrixS1_val, sigma_kernel_S = sigma_kernel_S1, betaS = betaS1_val)
+    betaS2_W_S2_val <- comp_KRR_matrix(W = W_val, S = S2, kernelMatrix.S = kernelMatrixS2_val, sigma_kernel_S = sigma_kernel_S2, betaS = betaS2_val)
+    
     # Compute the RKHS norm of the one-step estimator
-    res$one_step_RKHSnorm <-  as.numeric(comp_one_step_RKHSnorm(alphaS1 = alphaS1_val,alphaS2 = alphaS2_val,betaS1 = betaS1_val,betaS2 = betaS2_val,kernelMatrix = kernelMatrix_val,W_S1 = W_S1,W_S2 = W_S2))
-
+    res$one_step_RKHSnorm <-  as.numeric(comp_one_step_RKHSnorm(alphaS1 = alphaS1_val,alphaS2 = alphaS2_val,betaS1_W_S1 = betaS1_W_S1_val,betaS2_W_S2 = betaS2_W_S2_val,kernelMatrix = kernelMatrix_val))
+    
     ################################################################################
     ##### Compute the threshold using bootstrap
     ################################################################################
-
+    
     # Compute the threshold estimate using bootstrap
-    res$zeta_hat <- as.numeric(comp_zeta_hat(alphaS1 = alphaS1_val,alphaS2 = alphaS2_val,betaS1 = betaS1_val,betaS2 = betaS2_val,kernelMatrix = kernelMatrix_val,W_S1 = W_S1,W_S2 = W_S2,n_boot = n_boot, alpha = alpha))
-
+    res$zeta_hat <- as.numeric(comp_zeta_hat(alphaS1 = alphaS1_val,alphaS2 = alphaS2_val,betaS1_W_S1 = betaS1_W_S1_val,betaS2_W_S2 = betaS2_W_S2_val,kernelMatrix = kernelMatrix_val,n_boot = n_boot, alpha = alpha))
+    
     res
   }
 
