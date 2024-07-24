@@ -19,16 +19,13 @@ comp_nuisance_params_ranger = function(Y,A,W,newW,S1,S2){
   
   # Estimate the propensity score
   gn_val = predict(ranger(y=A,x=W), newW)$predict
-  #gn_val = SuperLearner(Y=A,X=W,newX=newW,SL.library=SL.library,family='binomial')$SL.predict[,1]
   
   # Estimate outcome regressions
   Qn_train = predict(ranger(y=Y,x=data.frame(W=W,A=A)), data.frame(W=rbind(W,W),A=rep(c(0,1),each=n_A)))$predict
-  #Qn_train = tryCatch(SuperLearner(Y=Y,X=data.frame(W=W,A=A),newX=data.frame(W=rbind(W,W),A=rep(c(0,1),each=n_A)),SL.library=SL.library)$SL.predict[,1],error=function(e){print("all SL coefficients 0");rep(0,2*n)})
   Q0n_train = Qn_train[1:n]
   Q1n_train = Qn_train[(n+1):(2*n)]
   
   Qn_val = predict(ranger(y=Y,x=data.frame(W=W,A=A)), data.frame(W=rbind(newW,newW),A=rep(c(0,1),each=n_A)))$predict
-  #Qn_val = tryCatch(SuperLearner(Y=Y,X=data.frame(W=W,A=A),newX=data.frame(W=rbind(newW,newW),A=rep(c(0,1),each=n_A)),SL.library=SL.library)$SL.predict[,1],error=function(e){print("all SL coefficients 0");rep(0,2*n)})
   Q0n_val = Qn_val[1:n]
   Q1n_val = Qn_val[(n+1):(2*n)]
   
@@ -37,14 +34,12 @@ comp_nuisance_params_ranger = function(Y,A,W,newW,S1,S2){
   
   nuS1_val = predict(ranger(y=Tn_train,x=S1_train), S1_val)$predict
   nuS2_val = predict(ranger(y=Tn_train,x=S2_train), S2_val)$predict
-  #nuS1_val = SuperLearner(Y=Tn_train,X=S1_train,newX=S1_val,SL.library=SL.library)$SL.predict[,1]
-  #nuS2_val = SuperLearner(Y=Tn_train,X=S2_train,newX=S2_val,SL.library=SL.library)$SL.predict[,1]
   
   my_list <- list(gn = gn_val,Q0n = Q0n_val,Q1n = Q1n_val,nuS1 = nuS1_val,nuS2 = nuS2_val)
   return(my_list)
 }
 
-comp_nuisance_params = function(Y,A,W,newW,S1,S2,SL.library=c('SL.glm', 'SL.ranger')){
+comp_nuisance_params_SL = function(Y,A,W,newW,S1,S2,SL.library=c('SL.glm', 'SL.ranger')){
   
   S1_train <- W[names(W) %in% S1]
   S2_train <- W[names(W) %in% S2]
@@ -75,8 +70,6 @@ comp_nuisance_params = function(Y,A,W,newW,S1,S2,SL.library=c('SL.glm', 'SL.rang
   return(my_list)
 }
 
-
-
 # Compute KRR (Kernel Ridge Regression) matrix
 comp_KRR_matrix = function(W, S, kernelMatrix.S, sigma_kernel_S, betaS){
   
@@ -87,8 +80,6 @@ comp_KRR_matrix = function(W, S, kernelMatrix.S, sigma_kernel_S, betaS){
 
   return(betaS_W_S)
 }
-
-
 
 # Compute RKHS norm of the one-step estimator of gamma
 comp_one_step_RKHSnorm = function(alphaS1,alphaS2,betaS1_W_S1,betaS2_W_S2,kernelMatrix){
@@ -113,8 +104,6 @@ comp_one_step_RKHSnorm = function(alphaS1,alphaS2,betaS1_W_S1,betaS2_W_S2,kernel
   one_step_RKHSnorm <-sqrt(one_step_RKHSnorm_sq)
   return(one_step_RKHSnorm)
 }
-
-
 
 # Compute zeta_hat via bootstrap
 comp_zeta_hat = function(alphaS1,alphaS2,betaS1_W_S1,betaS2_W_S2,kernelMatrix,n_boot,alpha){
@@ -342,7 +331,8 @@ test_gamma_HPC = function(S1,S2,sigma_kernel_S1,sigma_kernel_S2,n,sim.num,n.boot
 }
 
 
-test_gamma_HPC2 = function(S1,S2,sigma_kernel_S1,sigma_kernel_S2,n,n.sims,sim.num,n.boot,alpha){
+test_gamma_HPC_array = function(S1,S2,sigma_kernel_S1,sigma_kernel_S2,n,n.sims,sim.num,n.boot,alpha){
+  # The function allows for running the simulations for different sample sizes through "array" in slurm
   
   # Data frame for the output
   res <- data.frame(matrix(nrow=1,ncol=2))
@@ -355,7 +345,8 @@ test_gamma_HPC2 = function(S1,S2,sigma_kernel_S1,sigma_kernel_S2,n,n.sims,sim.nu
     ################################################################################
     ##### Simulate the data
     ################################################################################
-
+                    start_time <- Sys.time()
+                    
     # Simulate the data from the chosen simulation scenario
     Qbar = sim.funs[[sim.num]][[1]]
     sim.data = sim.funs[[sim.num]][[2]]
@@ -428,7 +419,11 @@ test_gamma_HPC2 = function(S1,S2,sigma_kernel_S1,sigma_kernel_S2,n,n.sims,sim.nu
     # Compute the threshold estimate using bootstrap
     res$zeta_hat <- as.numeric(comp_zeta_hat(alphaS1 = alphaS1_val,alphaS2 = alphaS2_val,betaS1_W_S1 = betaS1_W_S1_val,betaS2_W_S2 = betaS2_W_S2_val,kernelMatrix = kernelMatrix_val,n_boot = n_boot, alpha = alpha))
     
+    end_time <- Sys.time()
+    cat(end_time - start_time, n,i,"\n")
+    
     res
+    
   }
 
 }
