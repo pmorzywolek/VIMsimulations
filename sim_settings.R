@@ -31,6 +31,17 @@ sim.data.s = function(n,Qbar,noise){
 	return(list(W=W,A=A,Y=Y))
 }
 
+# sim.data.s = function(n,Qbar,noise){
+#   W = data.frame(W5=2*runif(n)-1)
+#   W$W2 = 2*runif(n)-1
+#   W$W3 = 2*runif(n)-1
+#   W$W4 = 2*runif(n)-1
+#   W$W1 = (W$W2+W$W3+W$W4)/4 + (2*runif(n)-1)/4
+#   A = rbinom(n,1,g0(W))
+#   Y = Qbar(A,W) + noise(A,W)
+#   return(list(W=W,A=A,Y=Y))
+# }
+
 ######################################################################
 # Our simulations
 ######################################################################

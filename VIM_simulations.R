@@ -1,8 +1,10 @@
 
 # load the packages
 library(kernlab)
-library(KRLS)
-library(SuperLearner)
+library(KRLS2)
+library(ranger)
+library(foreach)
+library(doParallel)
 
 source('./sim_settings.R')
 source('./functions.R')
@@ -11,25 +13,23 @@ source('./functions.R')
 ##### Input
 ################################################################################
 
-touse <- as.numeric(Sys.getenv('SLURM_ARRAY_TASK_ID'))
-#start.time <- Sys.time()
+start_time <- Sys.time()
+
+# Set number of cores
+registerDoParallel(1)
 
 # Choose the simulation scenarios (Number from 1 to 8)
-sim.num <- 5
-
-# Sample size
-n <- 200
+sim.num <- 4
 
 # Number of simulations to compute the probability of rejection
-#n.sims <- 5
+n.sims <- 2
+
+# Sample size
+n <- 2000
 
 # Define S1 and S2
 S1 <- c("W1", "W2", "W3", "W4", "W5")
 S2 <- c("W2", "W3", "W4", "W5")
-
-# Parameters for computation of one-step estimator
-sigma_kernel_S1 <- 0.1 # Parameter of Gaussian kernel for the covariates S1
-sigma_kernel_S2 <- 0.2 # Parameter of Gaussian kernel for the covariates S2
 
 # Set the level of the test
 alpha <- 0.05
@@ -37,15 +37,23 @@ alpha <- 0.05
 # Set the number of bootstrap samples.
 n_boot <- 1000
 
-# Set-up the library of models for the SuperLearner
-SL.library=c('SL.ranger')
+# Run the test
+res <- test_gamma_HPC(S1=S1,S2=S2,n=n,n.sims=n.sims,sim.num=sim.num,n.boot=n_boot,alpha=alpha)
 
-prob_of_rejection <- test_gamma_HPC(S1=S1,S2=S2,sigma_kernel_S1=sigma_kernel_S1,sigma_kernel_S2=sigma_kernel_S2,n=n,sim.num=sim.num,n.boot=n_boot,alpha=alpha)
-prob_of_rejection
+CI_low <- res$one_step_RKHSnorm_squared - res$zeta_hat/n
+CI_up <- res$one_step_RKHSnorm_squared + res$zeta_hat/n
+  
+test.outcome <- as.numeric(res$one_step_RKHSnorm_squared > res$zeta_hat/n)
+  
+prob_reject <- sum(test.outcome)/n.sims
 
-#end.time <- Sys.time()
-#time.taken <- end.time - start.time
-#time.taken
+# Save the out file for the simulation run
+#saveRDS(res, paste0("results/VIM_sim_output", "_sim", sim.num,  "_n", n, "_nsims", n.sims,"_test",this_time,".rds"))
+
+end_time <- Sys.time()
+print(end_time - start_time)
+
+
 
 
 
