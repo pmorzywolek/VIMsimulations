@@ -22,10 +22,10 @@ registerDoParallel(1)
 sim.num <- 4
 
 # Number of simulations to compute the probability of rejection
-n.sims <- 2
+n.sims <- 10
 
 # Sample size
-n <- 2000
+n <- 1000
 
 # Define S1 and S2
 S1 <- c("W1", "W2", "W3", "W4", "W5")
