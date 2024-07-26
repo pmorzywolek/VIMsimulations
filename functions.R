@@ -15,17 +15,17 @@ comp_nuisance_params_ranger = function(Y,A,W,newW,S1,S2){
   S1_val <- newW[names(newW) %in% S1]
   S2_val <- newW[names(newW) %in% S2]
   
-  n_A=length(A)
+  n=length(A)
   
   # Estimate the propensity score
   gn_val = predict(ranger(y=A,x=W), newW)$predict
   
   # Estimate outcome regressions
-  Qn_train = predict(ranger(y=Y,x=data.frame(W=W,A=A)), data.frame(W=rbind(W,W),A=rep(c(0,1),each=n_A)))$predict
+  Qn_train = predict(ranger(y=Y,x=data.frame(W=W,A=A)), data.frame(W=rbind(W,W),A=rep(c(0,1),each=n)))$predict
   Q0n_train = Qn_train[1:n]
   Q1n_train = Qn_train[(n+1):(2*n)]
   
-  Qn_val = predict(ranger(y=Y,x=data.frame(W=W,A=A)), data.frame(W=rbind(newW,newW),A=rep(c(0,1),each=n_A)))$predict
+  Qn_val = predict(ranger(y=Y,x=data.frame(W=W,A=A)), data.frame(W=rbind(newW,newW),A=rep(c(0,1),each=n)))$predict
   Q0n_val = Qn_val[1:n]
   Q1n_val = Qn_val[(n+1):(2*n)]
   
@@ -47,17 +47,17 @@ comp_nuisance_params_SL = function(Y,A,W,newW,S1,S2,SL.library=c('SL.glm', 'SL.r
   S1_val <- newW[names(newW) %in% S1]
   S2_val <- newW[names(newW) %in% S2]
   
-  n_A=length(A)
+  n=length(A)
   
   # Estimate the propensity score
   gn_val = SuperLearner(Y=A,X=W,newX=newW,SL.library=SL.library,family='binomial')$SL.predict[,1]
   
   # Estimate outcome regressions
-  Qn_train = tryCatch(SuperLearner(Y=Y,X=data.frame(W=W,A=A),newX=data.frame(W=rbind(W,W),A=rep(c(0,1),each=n_A)),SL.library=SL.library)$SL.predict[,1],error=function(e){print("all SL coefficients 0");rep(0,2*n)})
+  Qn_train = tryCatch(SuperLearner(Y=Y,X=data.frame(W=W,A=A),newX=data.frame(W=rbind(W,W),A=rep(c(0,1),each=n)),SL.library=SL.library)$SL.predict[,1],error=function(e){print("all SL coefficients 0");rep(0,2*n)})
   Q0n_train = Qn_train[1:n]
   Q1n_train = Qn_train[(n+1):(2*n)]
   
-  Qn_val = tryCatch(SuperLearner(Y=Y,X=data.frame(W=W,A=A),newX=data.frame(W=rbind(newW,newW),A=rep(c(0,1),each=n_A)),SL.library=SL.library)$SL.predict[,1],error=function(e){print("all SL coefficients 0");rep(0,2*n)})
+  Qn_val = tryCatch(SuperLearner(Y=Y,X=data.frame(W=W,A=A),newX=data.frame(W=rbind(newW,newW),A=rep(c(0,1),each=n)),SL.library=SL.library)$SL.predict[,1],error=function(e){print("all SL coefficients 0");rep(0,2*n)})
   Q0n_val = Qn_val[1:n]
   Q1n_val = Qn_val[(n+1):(2*n)]
   
@@ -84,6 +84,8 @@ comp_KRR_matrix = function(W, S, kernelMatrix.S, sigma_kernel_S, betaS){
 
 # Function to compute squared RKHS norm of the one-step estimator of gamma
 comp_one_step_RKHSnorm_squared = function(alphaS1,alphaS2,betaS1_W_S1,betaS2_W_S2,kernelMatrix){
+  
+  print(dim(kernelMatrix))
   
   n <- length(alphaS1)
     
@@ -148,7 +150,7 @@ comp_zeta_hat = function(alphaS1,alphaS2,betaS1_W_S1,betaS2_W_S2,kernelMatrix,n_
   }
   # Compute the threshold estimate
   zeta_hat <- quantile(boot, 1-alpha)
-  print(summary(boot))
+  #print(summary(boot))
 
   return(zeta_hat)
 }
@@ -159,8 +161,8 @@ test_gamma_HPC = function(S1,S2,n,n.sims,sim.num,n.boot,alpha){
   # The function allows for running the simulations for different sample sizes through "array" in slurm
   
   # Data frame for the output
-  res <- data.frame(matrix(nrow=1,ncol=2))
-  colnames(res) <- c("one_step_RKHSnorm_squared", "zeta_hat")
+  res <- data.frame(matrix(nrow=1,ncol=3))
+  colnames(res) <- c("one_step_RKHSnorm_squared", "zeta_hat", "n_times_one_step_RKHSnorm_squared")
   
   res <- foreach (i=1:n.sims,
                   .combine=rbind,
@@ -202,7 +204,6 @@ test_gamma_HPC = function(S1,S2,n,n.sims,sim.num,n.boot,alpha){
     ################################################################################
 
     nuisance_parameters <- comp_nuisance_params_ranger(Y=Y_train,A=A_train,W=W_train,newW=W_val,S1=S1,S2=S2)
-    #nuisance_parameters <- comp_nuisance_params(Y=Y_train,A=A_train,W=W_train,newW=W_val,S1=S1,S2=S2,SL.library=SL.library)
     gn_val <- nuisance_parameters$gn
     Q1n_val <- nuisance_parameters$Q1n
     Q0n_val <- nuisance_parameters$Q0n
@@ -237,7 +238,6 @@ test_gamma_HPC = function(S1,S2,n,n.sims,sim.num,n.boot,alpha){
     ### Compute kernel conditional mean embedding using kernel ridge regression
     betaS1_W_S1_val <- comp_KRR_matrix(W = W_val, S = S1, kernelMatrix.S = kernelMatrixS1_val, sigma_kernel_S = sigma_kernel, betaS = betaS1_val)
     betaS2_W_S2_val <- comp_KRR_matrix(W = W_val, S = S2, kernelMatrix.S = kernelMatrixS2_val, sigma_kernel_S = sigma_kernel, betaS = betaS2_val)
-    print(betaS1_W_S1_val-betaS2_W_S2_val)
     
     # Compute the EIC
     EIC <- betaS1_W_S1_val + kernelMatrixS1_val %*% alphaS1_val - mean(kernelMatrixS1_val %*% alphaS1_val)
@@ -245,6 +245,8 @@ test_gamma_HPC = function(S1,S2,n,n.sims,sim.num,n.boot,alpha){
     
     # Compute the RKHS norm of the one-step estimator
     res$one_step_RKHSnorm_squared <-  as.numeric(comp_one_step_RKHSnorm_squared(alphaS1 = alphaS1_val,alphaS2 = alphaS2_val,betaS1_W_S1 = betaS1_W_S1_val,betaS2_W_S2 = betaS2_W_S2_val,kernelMatrix = kernelMatrix_val))
+    
+    res$n_times_one_step_RKHSnorm_squared <- n * res$one_step_RKHSnorm_squared
     
     ################################################################################
     ##### Compute the threshold using bootstrap
@@ -254,7 +256,7 @@ test_gamma_HPC = function(S1,S2,n,n.sims,sim.num,n.boot,alpha){
     res$zeta_hat <- as.numeric(comp_zeta_hat(alphaS1 = alphaS1_val,alphaS2 = alphaS2_val,betaS1_W_S1 = betaS1_W_S1_val,betaS2_W_S2 = betaS2_W_S2_val,kernelMatrix = kernelMatrix_val,n_boot = n_boot, alpha = alpha))
     
     end_time <- Sys.time()
-    cat(end_time - start_time, n,i,"\n")
+    #cat(end_time - start_time, n,i,"\n")
     
     res
     
