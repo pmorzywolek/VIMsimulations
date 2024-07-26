@@ -82,11 +82,8 @@ comp_KRR_matrix = function(W, S, kernelMatrix.S, sigma_kernel_S, betaS){
   return(betaS_W_S)
 }
 
-# Function to compute intermediate steps for the computation of squared RKHS norm of the one-step estimator of gamma and zeta_hat
-### IN PROGRESS - TO BE FINISHED
-comp_intermediate_terms = function(alphaS1,alphaS2,betaS1_W_S1,betaS2_W_S2,kernelMatrix){
-  
-  n <- length(alphaS1)
+# Function to compute intermediate steps (matrix formula) for the computation of squared RKHS norm of the one-step estimator of gamma and bootstrap threshold zeta_hat
+comp_matrix_formula = function(alphaS1,alphaS2,betaS1_W_S1,betaS2_W_S2,kernelMatrix){
   
   term_alphaS1_alphaS1 <-  t(alphaS1) %*% kernelMatrix %*% alphaS1
   term_betaS1_betaS1 <- t(betaS1_W_S1) %*% kernelMatrix %*% betaS1_W_S1 
@@ -104,31 +101,18 @@ comp_intermediate_terms = function(alphaS1,alphaS2,betaS1_W_S1,betaS2_W_S2,kerne
   term_betaS1_alphaS2 <- t(betaS1_W_S1) %*% kernelMatrix %*% alphaS2
   term_S1_S2 <- term_alphaS1_alphaS2 + term_betaS1_betaS2 + term_betaS2_alphaS1 + term_betaS1_alphaS2
   
-
+  matrix_formula <- term_S1_S1 + term_S2_S2 - 2 * term_S1_S2
+  return(matrix_formula)
 }
 
 # Function to compute squared RKHS norm of the one-step estimator of gamma
 comp_one_step_RKHSnorm_squared = function(alphaS1,alphaS2,betaS1_W_S1,betaS2_W_S2,kernelMatrix){
   
   n <- length(alphaS1)
-    
-  term_alphaS1_alphaS1 <-  t(alphaS1) %*% kernelMatrix %*% alphaS1
-  term_betaS1_betaS1 <- t(betaS1_W_S1) %*% kernelMatrix %*% betaS1_W_S1 
-  term_betaS1_alphaS1 <- t(betaS1_W_S1) %*% kernelMatrix %*% alphaS1
-  term_S1_S1 <- term_alphaS1_alphaS1 + term_betaS1_betaS1 + 2 * term_betaS1_alphaS1
   
-  term_alphaS2_alphaS2 <-  t(alphaS2) %*% kernelMatrix %*% alphaS2
-  term_betaS2_betaS2 <- t(betaS2_W_S2) %*% kernelMatrix %*% betaS2_W_S2 
-  term_betaS2_alphaS2 <- t(betaS2_W_S2) %*% kernelMatrix %*% alphaS2
-  term_S2_S2 <- term_alphaS2_alphaS2 + term_betaS2_betaS2 + 2 * term_betaS2_alphaS2
+  matrix_formula <- as.numeric(comp_matrix_formula(alphaS1=alphaS1,alphaS2=alphaS2,betaS1_W_S1=betaS1_W_S1,betaS2_W_S2=betaS2_W_S2,kernelMatrix=kernelMatrix))
   
-  term_alphaS1_alphaS2 <-  t(alphaS1) %*% kernelMatrix %*% alphaS2
-  term_betaS1_betaS2 <- t(betaS1_W_S1) %*% kernelMatrix %*% betaS2_W_S2 
-  term_betaS2_alphaS1 <- t(betaS2_W_S2) %*% kernelMatrix %*% alphaS1
-  term_betaS1_alphaS2 <- t(betaS1_W_S1) %*% kernelMatrix %*% alphaS2
-  term_S1_S2 <- term_alphaS1_alphaS2 + term_betaS1_betaS2 + term_betaS2_alphaS1 + term_betaS1_alphaS2
-  
-  one_step_RKHSnorm_squared <- (term_S1_S1 + term_S2_S2 - 2 * term_S1_S2) / n^2
+  one_step_RKHSnorm_squared <- matrix_formula / n^2
   return(one_step_RKHSnorm_squared)
 }
 
@@ -153,27 +137,14 @@ comp_zeta_hat = function(alphaS1,alphaS2,betaS1_W_S1,betaS2_W_S2,kernelMatrix,n_
     alphaS1tilde <- wgt * alphaS1
     alphaS2tilde <- wgt * alphaS2
     
-    term_alphaS1tilde_alphaS1tilde <-  t(alphaS1tilde) %*% kernelMatrix %*% alphaS1tilde
-    term_betaS1tilde_betaS1tilde <- t(betaS1_W_S1_tilde) %*% kernelMatrix %*% betaS1_W_S1_tilde
-    term_betaS1tilde_alphaS1tilde <- t(betaS1_W_S1_tilde) %*% kernelMatrix %*% alphaS1tilde
-    term_S1tilde_S1tilde <- term_alphaS1tilde_alphaS1tilde + term_betaS1tilde_betaS1tilde + 2 * term_betaS1tilde_alphaS1tilde
+    matrix_formula_boot <- as.numeric(comp_matrix_formula(alphaS1 = alphaS1tilde, alphaS2 = alphaS2tilde, betaS1_W_S1 = betaS1_W_S1_tilde, betaS2_W_S2 = betaS2_W_S2_tilde, kernelMatrix = kernelMatrix))
     
-    term_alphaS2tilde_alphaS2tilde <-  t(alphaS2tilde) %*% kernelMatrix %*% alphaS2tilde
-    term_betaS2tilde_betaS2tilde <- t(betaS2_W_S2_tilde) %*% kernelMatrix %*% betaS2_W_S2_tilde
-    term_betaS2tilde_alphaS2tilde <- t(betaS2_W_S2_tilde) %*% kernelMatrix %*% alphaS2tilde
-    term_S2tilde_S2tilde <- term_alphaS2tilde_alphaS2tilde + term_betaS2tilde_betaS2tilde + 2 * term_betaS2tilde_alphaS2tilde
-    
-    term_alphaS1tilde_alphaS2tilde <-  t(alphaS1tilde) %*% kernelMatrix %*% alphaS2tilde
-    term_betaS1tilde_betaS2tilde <- t(betaS1_W_S1_tilde) %*% kernelMatrix %*% betaS2_W_S2_tilde
-    term_betaS2tilde_alphaS1tilde <- t(betaS2_W_S2_tilde) %*% kernelMatrix %*% alphaS1tilde
-    term_betaS1tilde_alphaS2tilde <- t(betaS1_W_S1_tilde) %*% kernelMatrix %*% alphaS2tilde
-    term_S1tilde_S2tilde <- term_alphaS1tilde_alphaS2tilde + term_betaS1tilde_betaS2tilde + term_betaS2tilde_alphaS1tilde + term_betaS1tilde_alphaS2tilde
-    
-    boot <- c( boot, (term_S1tilde_S1tilde + term_S2tilde_S2tilde - 2 * term_S1tilde_S2tilde) * n )
+    boot <- c( boot, matrix_formula_boot * n )
   }
   # Compute the threshold estimate
   zeta_hat <- quantile(boot, 1-alpha)
-  #print(summary(boot))
+  print(summary(boot))
+  hist(boot)
 
   return(zeta_hat)
 }

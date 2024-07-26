@@ -49,6 +49,17 @@ hist(dt_125$n_times_one_step_RKHSnorm_squared)
 hist(dt_250$n_times_one_step_RKHSnorm_squared)
 hist(dt_500$n_times_one_step_RKHSnorm_squared)
 
+qqplot(dt_125$n_times_one_step_RKHSnorm_squared, dt_250$n_times_one_step_RKHSnorm_squared)
+qqplot(dt_125$n_times_one_step_RKHSnorm_squared, dt_500$n_times_one_step_RKHSnorm_squared)
+qqplot(dt_250$n_times_one_step_RKHSnorm_squared, dt_500$n_times_one_step_RKHSnorm_squared)
+
+hist(dt_125$zeta_hat,breaks = 100)
+hist(dt_250$zeta_hat,breaks = 100)
+hist(dt_500$zeta_hat,breaks = 100)
+
+qqplot(dt_125$zeta_hat, dt_250$zeta_hat)
+qqplot(dt_125$zeta_hat, dt_500$zeta_hat)
+qqplot(dt_250$zeta_hat, dt_500$zeta_hat)
  
 sample_sizes <- c(125,250,500)
 
