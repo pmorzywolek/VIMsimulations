@@ -25,14 +25,14 @@ registerDoParallel(1)
 sim.num <- 4
 
 # Number of simulations to compute the probability of rejection
-n.sims.single.job <- 1
+n.sims.single.job <- 100
 n.jobs <- 10
 n.sims_list <- rep(n.sims.single.job,n.jobs)
 
 n.sims <- n.sims_list[this_time]
 
 # Sample size
-n <- 2000
+n <- 1000
 
 # Define S1 and S2
 S1 <- c("W1", "W2", "W3", "W4", "W5")

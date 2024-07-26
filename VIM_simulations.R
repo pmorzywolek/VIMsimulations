@@ -25,7 +25,7 @@ sim.num <- 4
 n.sims <- 10
 
 # Sample size
-n <- 1000
+n <- 300
 
 # Define S1 and S2
 S1 <- c("W1", "W2", "W3", "W4", "W5")

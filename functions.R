@@ -82,10 +82,33 @@ comp_KRR_matrix = function(W, S, kernelMatrix.S, sigma_kernel_S, betaS){
   return(betaS_W_S)
 }
 
+# Function to compute intermediate steps for the computation of squared RKHS norm of the one-step estimator of gamma and zeta_hat
+### IN PROGRESS - TO BE FINISHED
+comp_intermediate_terms = function(alphaS1,alphaS2,betaS1_W_S1,betaS2_W_S2,kernelMatrix){
+  
+  n <- length(alphaS1)
+  
+  term_alphaS1_alphaS1 <-  t(alphaS1) %*% kernelMatrix %*% alphaS1
+  term_betaS1_betaS1 <- t(betaS1_W_S1) %*% kernelMatrix %*% betaS1_W_S1 
+  term_betaS1_alphaS1 <- t(betaS1_W_S1) %*% kernelMatrix %*% alphaS1
+  term_S1_S1 <- term_alphaS1_alphaS1 + term_betaS1_betaS1 + 2 * term_betaS1_alphaS1
+  
+  term_alphaS2_alphaS2 <-  t(alphaS2) %*% kernelMatrix %*% alphaS2
+  term_betaS2_betaS2 <- t(betaS2_W_S2) %*% kernelMatrix %*% betaS2_W_S2 
+  term_betaS2_alphaS2 <- t(betaS2_W_S2) %*% kernelMatrix %*% alphaS2
+  term_S2_S2 <- term_alphaS2_alphaS2 + term_betaS2_betaS2 + 2 * term_betaS2_alphaS2
+  
+  term_alphaS1_alphaS2 <-  t(alphaS1) %*% kernelMatrix %*% alphaS2
+  term_betaS1_betaS2 <- t(betaS1_W_S1) %*% kernelMatrix %*% betaS2_W_S2 
+  term_betaS2_alphaS1 <- t(betaS2_W_S2) %*% kernelMatrix %*% alphaS1
+  term_betaS1_alphaS2 <- t(betaS1_W_S1) %*% kernelMatrix %*% alphaS2
+  term_S1_S2 <- term_alphaS1_alphaS2 + term_betaS1_betaS2 + term_betaS2_alphaS1 + term_betaS1_alphaS2
+  
+
+}
+
 # Function to compute squared RKHS norm of the one-step estimator of gamma
 comp_one_step_RKHSnorm_squared = function(alphaS1,alphaS2,betaS1_W_S1,betaS2_W_S2,kernelMatrix){
-  
-  print(dim(kernelMatrix))
   
   n <- length(alphaS1)
     
