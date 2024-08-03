@@ -1,13 +1,15 @@
 
 # load the packages
-library(kernlab)
+library(KRLS)
 library(KRLS2)
+library(rlearner)
 library(ranger)
+library(SuperLearner)
 library(foreach)
 library(doParallel)
 
 source('./sim_settings.R')
-source('./functions.R')
+source('./functions_test2.R')
 
 ################################################################################
 ##### Input

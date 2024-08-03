@@ -1,6 +1,7 @@
 
-library(kernlab)
+library(KRLS)
 library(KRLS2)
+library(rlearner)
 library(SuperLearner)
 library(ranger)
 library(foreach)
@@ -72,12 +73,14 @@ comp_nuisance_params_SL = function(Y,A,W,newW,S1,S2,SL.library=c('SL.glm', 'SL.r
 }
 
 # Function to compute KRR (Kernel Ridge Regression) matrix
-comp_KRR_matrix = function(W, S, kernelMatrix.S, sigma_kernel_S, betaS){
+comp_KRR_matrix = function(W, S, kernelMatrix.S, bandwidth.S, betaS){
   
   X_S <- W[names(W) %in% S]
   Y_S <- kernelMatrix.S %*% betaS
-    
-  betaS_W_S <- KRLS2::krls(X_S, Y_S, sigma = sigma_kernel_S,truncate = TRUE)$coeffs
+  
+  # Parameter b is the bandwidth sigma^2 of the Gaussian kernel exp(-(x-y)^2 / sigma^2)
+  #betaS_W_S <- KRLS2::krls(X = X_S, y = Y_S, b = bandwidth.S, whichkernel = "gaussian", truncate = TRUE)$coeffs
+  betaS_W_S <- cv_klrs(x = X_S, y = Y_S, k_folds = 5, b=bandwidth.S)$model$coeffs
 
   return(betaS_W_S)
 }
@@ -139,7 +142,7 @@ comp_zeta_hat = function(alphaS1,alphaS2,betaS1_W_S1,betaS2_W_S2,kernelMatrix,n_
     
     matrix_formula_boot <- as.numeric(comp_matrix_formula(alphaS1 = alphaS1tilde, alphaS2 = alphaS2tilde, betaS1_W_S1 = betaS1_W_S1_tilde, betaS2_W_S2 = betaS2_W_S2_tilde, kernelMatrix = kernelMatrix))
     
-    boot <- c( boot, matrix_formula_boot * n )
+    boot <- c(boot, matrix_formula_boot * n)
   }
   # Compute the threshold estimate
   zeta_hat <- quantile(boot, 1-alpha)
@@ -160,7 +163,7 @@ test_gamma_HPC = function(S1,S2,n,n.sims,sim.num,n.boot,alpha){
   
   res <- foreach (i=1:n.sims,
                   .combine=rbind,
-                  .packages=c("ranger","kernlab","KRLS2")) %dopar% {
+                  .packages=c("SuperLearner","ranger","KRLS","KRLS2","rlearner")) %dopar% {
     
     ################################################################################
     ##### Simulate the data
@@ -177,12 +180,42 @@ test_gamma_HPC = function(S1,S2,n,n.sims,sim.num,n.boot,alpha){
     W_train <- dt_train$W
     A_train <- dt_train$A
     Y_train <- dt_train$Y
+    
+    # W_train[,1] <- W_train[,1] - mean(W_train[,1])
+    # W_train[,2] <- W_train[,2] - mean(W_train[,2])
+    # W_train[,3] <- W_train[,3] - mean(W_train[,3])
+    # W_train[,4] <- W_train[,4] - mean(W_train[,4])
+    # W_train[,5] <- W_train[,5] - mean(W_train[,5])
+    # 
+    # W_train[,1] <- W_train[,1]/sd(W_train[,1])
+    # W_train[,2] <- W_train[,2]/sd(W_train[,2])
+    # W_train[,3] <- W_train[,3]/sd(W_train[,3])
+    # W_train[,4] <- W_train[,4]/sd(W_train[,4])
+    # W_train[,5] <- W_train[,5]/sd(W_train[,5])
+    # 
+    # Y_train <- Y_train - mean(Y_train)
+    # Y_train <- Y_train/sd(Y_train)
 
     # Simulate test dataset
     dt_val <- sim.data(n)
     W_val <- dt_val$W
     A_val <- dt_val$A
     Y_val <- dt_val$Y
+    
+    # W_val[,1] <- W_val[,1] - mean(W_val[,1])
+    # W_val[,2] <- W_val[,2] - mean(W_val[,2])
+    # W_val[,3] <- W_val[,3] - mean(W_val[,3])
+    # W_val[,4] <- W_val[,4] - mean(W_val[,4])
+    # W_val[,5] <- W_val[,5] - mean(W_val[,5])
+    # 
+    # W_val[,1] <- W_val[,1]/sd(W_val[,1])
+    # W_val[,2] <- W_val[,2]/sd(W_val[,2])
+    # W_val[,3] <- W_val[,3]/sd(W_val[,3])
+    # W_val[,4] <- W_val[,4]/sd(W_val[,4])
+    # W_val[,5] <- W_val[,5]/sd(W_val[,5])
+    # 
+    # Y_val <- Y_val - mean(Y_val)
+    # Y_val <- Y_val/sd(Y_val)
 
     S1_train <- W_train[names(W_train) %in% S1]
     S2_train <- W_train[names(W_train) %in% S2]
@@ -190,9 +223,9 @@ test_gamma_HPC = function(S1,S2,n,n.sims,sim.num,n.boot,alpha){
     S2_val <- W_val[names(W_val) %in% S2]
     
     # Choose the sigma for the kernel based on the "median heuristic"
-    sigma_kernel <- 1/ (median(as.matrix(dist(W_train)))^2/2)
-    #sigma_kernel <- 1/ median(as.matrix(dist(W_train)))
-
+    bandwidth_S1 <- median(as.matrix(dist(S1_train)^2))/2
+    bandwidth_S2 <- median(as.matrix(dist(S2_train)^2))/2
+    
     ################################################################################
     ##### Compute nuisance parameters and pseudooutcome
     ################################################################################
@@ -219,22 +252,30 @@ test_gamma_HPC = function(S1,S2,n,n.sims,sim.num,n.boot,alpha){
     ##### Compute the squared RKHS norm of the one-step estimator
     ################################################################################
 
-    ### One-step estimator for kernel conditional mean embedding
-    # Initiate the Gaussian kernels (for each covariate)
-    rbfkernel_S1 <- rbfdot(sigma = sigma_kernel)
-    rbfkernel_S2 <- rbfdot(sigma = sigma_kernel)
-
     # Compute the Gram matrix for K_S1, K_S2 and K
-    kernelMatrixS1_val <- kernelMatrix(rbfkernel_S1, as.matrix(S1_val))
-    kernelMatrixS2_val <- kernelMatrix(rbfkernel_S2, as.matrix(S2_val))
+    kernelMatrixS1_val <- KRLS::gausskernel(S1_val,sigma=bandwidth_S1)
+    kernelMatrixS2_val <- KRLS::gausskernel(S2_val,sigma=bandwidth_S2)
     kernelMatrix_val <- kernelMatrixS1_val 
+    
+    
+    Y_S1 <- kernelMatrixS1_val %*% betaS1_val
+    Y_S2 <- kernelMatrixS2_val %*% betaS2_val
 
+    lambda_S1 <- cv_klrs(x = S1_val, y = Y_S1, k_folds = 5, b=bandwidth_S1)$lambda
+    lambda_S2 <- cv_klrs(x = S2_val, y = Y_S2, k_folds = 5, b=bandwidth_S2)$lambda
+
+    W_S1_val <- chol2inv(chol((kernelMatrixS1_val + lambda_S1 * diag(rep(1,n)))))
+    W_S2_val <- chol2inv(chol((kernelMatrixS2_val + lambda_S2 * diag(rep(1,n)))))
+
+    betaS1_W_S1_val <- W_S1_val %*% kernelMatrixS1_val %*% betaS1_val
+    betaS2_W_S2_val <- W_S2_val %*% kernelMatrixS2_val %*% betaS2_val
+    
     ### Compute kernel conditional mean embedding using kernel ridge regression
-    betaS1_W_S1_val <- comp_KRR_matrix(W = W_val, S = S1, kernelMatrix.S = kernelMatrixS1_val, sigma_kernel_S = sigma_kernel, betaS = betaS1_val)
-    betaS2_W_S2_val <- comp_KRR_matrix(W = W_val, S = S2, kernelMatrix.S = kernelMatrixS2_val, sigma_kernel_S = sigma_kernel, betaS = betaS2_val)
+    #betaS1_W_S1_val <- comp_KRR_matrix(W = W_val, S = S1, kernelMatrix.S = kernelMatrixS1_val, bandwidth.S = bandwidth_S1, betaS = betaS1_val)
+    #betaS2_W_S2_val <- comp_KRR_matrix(W = W_val, S = S2, kernelMatrix.S = kernelMatrixS2_val, bandwidth.S = bandwidth_S2, betaS = betaS2_val)
     
     # Compute the EIC
-    EIC <- betaS1_W_S1_val + kernelMatrixS1_val %*% alphaS1_val - mean(kernelMatrixS1_val %*% alphaS1_val)
+    #EIC <- betaS1_W_S1_val + kernelMatrixS1_val %*% alphaS1_val - mean(kernelMatrixS1_val %*% alphaS1_val)
     #print(EIC)
     
     # Compute the RKHS norm of the one-step estimator
@@ -250,7 +291,7 @@ test_gamma_HPC = function(S1,S2,n,n.sims,sim.num,n.boot,alpha){
     res$zeta_hat <- as.numeric(comp_zeta_hat(alphaS1 = alphaS1_val,alphaS2 = alphaS2_val,betaS1_W_S1 = betaS1_W_S1_val,betaS2_W_S2 = betaS2_W_S2_val,kernelMatrix = kernelMatrix_val,n_boot = n_boot, alpha = alpha))
     
     end_time <- Sys.time()
-    #cat(end_time - start_time, n,i,"\n")
+    cat(end_time - start_time, n,i,"\n")
     
     res
     

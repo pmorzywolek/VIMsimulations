@@ -1,13 +1,15 @@
 
 # load the packages
-library(kernlab)
+library(KRLS)
 library(KRLS2)
 library(ranger)
+library(rlearner)
+library(SuperLearner)
 library(foreach)
 library(doParallel)
 
 source('./sim_settings.R')
-source('./functions.R')
+source('./functions_test2.R')
 
 ################################################################################
 ##### Input
@@ -22,10 +24,10 @@ registerDoParallel(1)
 sim.num <- 4
 
 # Number of simulations to compute the probability of rejection
-n.sims <- 10
+n.sims <- 100
 
 # Sample size
-n <- 300
+n <- 125
 
 # Define S1 and S2
 S1 <- c("W1", "W2", "W3", "W4", "W5")
