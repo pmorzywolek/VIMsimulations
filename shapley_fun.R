@@ -31,7 +31,7 @@ n <- 125
 S <- c("W1", "W2", "W3", "W4", "W5")
 
 # Set the number of Monte Carlo simulations to approximate the Shapley value
-N.MC <- 5
+N.MC <- 20
 
 # Set the level of the test
 alpha <- 0.05
@@ -260,4 +260,9 @@ res <- foreach (i=1:n.sims,
                     res
                     }
 
+test.outcome <- as.numeric(res$Shapley_one_step_RKHSnorm_squared > res$Shapley_zeta_hat/n)
 
+prob_reject <- sum(test.outcome)/n.sims
+
+# Save the out file for the simulation run
+#saveRDS(res, paste0("results/Shapley_VIM_sim_output", "_sim", sim.num,  "_n", n, "_nsims", n.sims,"_test",this_time,".rds"))

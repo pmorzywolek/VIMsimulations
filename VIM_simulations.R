@@ -21,10 +21,10 @@ start_time <- Sys.time()
 registerDoParallel(1)
 
 # Choose the simulation scenarios (Number from 1 to 8)
-sim.num <- 4
+sim.num <- 5
 
 # Number of simulations to compute the probability of rejection
-n.sims <- 100
+n.sims <- 10
 
 # Sample size
 n <- 125

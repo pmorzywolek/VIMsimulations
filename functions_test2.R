@@ -31,12 +31,13 @@ comp_nuisance_params_ranger = function(Y,A,W,newW,S1,S2){
   
   # Compute CATE nuisance parameter (\nu_n)
   Tn_train <- Q1n_train - Q0n_train
+  Tn_val <- Q1n_val - Q0n_val
   
   nuS1_val = predict(ranger(y=Tn_train,x=S1_train), S1_val)$predict
   if(!identical(S2,"empty")){
     nuS2_val = predict(ranger(y=Tn_train,x=S2_train), S2_val)$predict
   } else {
-    nuS2_val = 0
+    nuS2_val = Tn_val
   }
   
   my_list <- list(gn = gn_val,Q0n = Q0n_val,Q1n = Q1n_val,nuS1 = nuS1_val,nuS2 = nuS2_val)
@@ -111,7 +112,7 @@ comp_one_step_RKHSnorm_squared = function(alphaS1,alphaS2,betaS1,betaS2,W_S1,W_S
   term_betaS1_alphaS2 <- t(betaS1) %*% t(K_S1) %*% W_S1 %*% kernelMatrix %*% alphaS2
   term_S1_S2 <- term_alphaS1_alphaS2 + term_betaS1_betaS2 + term_betaS2_alphaS1 + term_betaS1_alphaS2
   
-  one_step_RKHSnorm_squared <- (term_S1_S1 + term_S2_S2 - 2 * term_S1_S2) / n^2
+  one_step_RKHSnorm_squared <- (term_S1_S1 + term_S2_S2 - 2 * term_S1_S2) / n^2 # PM: Fix scaling!
   return(one_step_RKHSnorm_squared)
 }
 
@@ -152,7 +153,7 @@ comp_zeta_hat = function(alphaS1,alphaS2,betaS1,betaS2,W_S1,W_S2,K_S1,K_S2,kerne
     term_betaS1tilde_alphaS2tilde <- t(betaS1tilde) %*% t(K_S1) %*% W_S1 %*% kernelMatrix %*% alphaS2tilde
     term_S1tilde_S2tilde <- term_alphaS1tilde_alphaS2tilde + term_betaS1tilde_betaS2tilde + term_betaS2tilde_alphaS1tilde + term_betaS1tilde_alphaS2tilde
     
-    boot <- c( boot, (term_S1tilde_S1tilde + term_S2tilde_S2tilde - 2 * term_S1tilde_S2tilde) * n )
+    boot <- c( boot, (term_S1tilde_S1tilde + term_S2tilde_S2tilde - 2 * term_S1tilde_S2tilde) * n) # PM: Fix scaling!
   }
   # Compute the threshold estimate
   zeta_hat <- quantile(boot, 1-alpha)
@@ -209,7 +210,7 @@ test_gamma_HPC = function(S1,S2,n,n.sims,sim.num,n.boot,alpha){
     ##### Compute nuisance parameters and pseudooutcome
     ################################################################################
 
-    nuisance_parameters <- comp_nuisance_params_SL(Y=Y_train,A=A_train,W=W_train,newW=W_val,S1=S1,S2=S2)
+    nuisance_parameters <- comp_nuisance_params_ranger(Y=Y_train,A=A_train,W=W_train,newW=W_val,S1=S1,S2=S2)
     gn_val <- nuisance_parameters$gn
     Q1n_val <- nuisance_parameters$Q1n
     Q0n_val <- nuisance_parameters$Q0n
