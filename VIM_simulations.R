@@ -21,13 +21,13 @@ start_time <- Sys.time()
 registerDoParallel(1)
 
 # Choose the simulation scenarios (Number from 1 to 8)
-sim.num <- 5
+sim.num <- 4
 
 # Number of simulations to compute the probability of rejection
-n.sims <- 10
+n.sims <- 100
 
 # Sample size
-n <- 125
+n <- 250
 
 # Define S1 and S2
 S1 <- c("W1", "W2", "W3", "W4", "W5")
@@ -37,7 +37,7 @@ S2 <- c("W2", "W3", "W4", "W5")
 alpha <- 0.05
 
 # Set the number of bootstrap samples.
-n_boot <- 1000
+n_boot <- 5000
 
 # Run the test
 res <- test_gamma_HPC(S1=S1,S2=S2,n=n,n.sims=n.sims,sim.num=sim.num,n.boot=n_boot,alpha=alpha)
