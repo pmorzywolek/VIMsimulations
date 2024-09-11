@@ -8,7 +8,7 @@ library(doParallel)
 
 
 ### Function to compute nuisance parameters using ranger
-comp_nuisance_params_ranger = function(Y,A,W,newW,S1,S2){
+comp_nuisance_params_ranger = function(Y,newY,A,newA,W,newW,S1,S2){
   
   S1_train <- W[names(W) %in% S1]
   S2_train <- W[names(W) %in% S2]
@@ -18,7 +18,11 @@ comp_nuisance_params_ranger = function(Y,A,W,newW,S1,S2){
   n=length(A)
   
   # Estimate the propensity score
+  gn_train = predict(ranger(y=A,x=W), W)$predict
   gn_val = predict(ranger(y=A,x=W), newW)$predict
+  # Oracle propensity score
+  #gn_train = rep(g0(W),n)
+  #gn_val = rep(g0(newW),n)
   
   # Estimate outcome regressions
   Qn_train = predict(ranger(y=Y,x=data.frame(W=W,A=A)), data.frame(W=rbind(W,W),A=rep(c(0,1),each=n)))$predict
@@ -32,12 +36,17 @@ comp_nuisance_params_ranger = function(Y,A,W,newW,S1,S2){
   # Compute CATE nuisance parameter (\nu_n)
   Tn_train <- Q1n_train - Q0n_train
   Tn_val <- Q1n_val - Q0n_val
+
+  if(!setequal(S1,names(W))){
+    nuS1_val = predict(ranger(y=Tn_train,x=S1_train), S1_val)$predict
+  } else {
+    nuS1_val = Tn_val
+  }
   
-  nuS1_val = predict(ranger(y=Tn_train,x=S1_train), S1_val)$predict
   if(!identical(S2,"empty")){
     nuS2_val = predict(ranger(y=Tn_train,x=S2_train), S2_val)$predict
   } else {
-    nuS2_val = Tn_val
+    nuS2_val = rep(mean(Tn_val),length(Tn_val))
   }
   
   my_list <- list(gn = gn_val,Q0n = Q0n_val,Q1n = Q1n_val,nuS1 = nuS1_val,nuS2 = nuS2_val)
@@ -45,7 +54,7 @@ comp_nuisance_params_ranger = function(Y,A,W,newW,S1,S2){
 }
 
 ### Function to compute nuisance parameters using SuperLearner
-comp_nuisance_params_SL = function(Y,A,W,newW,S1,S2,SL.library=c('SL.glm', 'SL.ranger')){
+comp_nuisance_params_SL = function(Y,newY,A,newA,W,newW,S1,S2,SL.library=c('SL.glm','SL.ranger','SL.xgboost')){
   
   S1_train <- W[names(W) %in% S1]
   S2_train <- W[names(W) %in% S2]
@@ -55,6 +64,7 @@ comp_nuisance_params_SL = function(Y,A,W,newW,S1,S2,SL.library=c('SL.glm', 'SL.r
   n=length(A)
   
   # Estimate the propensity score
+  gn_train = SuperLearner(Y=A,X=W,newX=W,SL.library=SL.library,family='binomial')$SL.predict[,1]
   gn_val = SuperLearner(Y=A,X=W,newX=newW,SL.library=SL.library,family='binomial')$SL.predict[,1]
   
   # Estimate outcome regressions
@@ -68,13 +78,61 @@ comp_nuisance_params_SL = function(Y,A,W,newW,S1,S2,SL.library=c('SL.glm', 'SL.r
   
   # Compute CATE nuisance parameter (\nu_n)
   Tn_train <- Q1n_train - Q0n_train
+  Tn_val <- Q1n_val - Q0n_val
   
-  nuS1_val = SuperLearner(Y=Tn_train,X=S1_train,newX=S1_val,SL.library=SL.library)$SL.predict[,1]
+  if(!setequal(S1,names(W))){
+    nuS1_val = SuperLearner(Y=Tn_train,X=S1_train,newX=S1_val,SL.library=SL.library)$SL.predict[,1]
+  } else {
+    nuS1_val = Tn_val
+  }
+  
   if(!identical(S2,"empty")){
     nuS2_val = SuperLearner(Y=Tn_train,X=S2_train,newX=S2_val,SL.library=SL.library)$SL.predict[,1]
   } else {
-    nuS2_val = 0
+    nuS2_val = rep(mean(Tn_val),length(Tn_val))
     }
+  
+  my_list <- list(gn = gn_val,Q0n = Q0n_val,Q1n = Q1n_val,nuS1 = nuS1_val,nuS2 = nuS2_val)
+  return(my_list)
+}
+
+### Function to compute nuisance parameters using ranger
+comp_nuisance_params_oracle = function(Y,A,W,newW,S1,S2,sim.num){
+  
+  S1_train <- W[names(W) %in% S1]
+  S2_train <- W[names(W) %in% S2]
+  S1_val <- newW[names(newW) %in% S1]
+  S2_val <- newW[names(newW) %in% S2]
+  
+  n=length(A)
+  
+  # Estimate the propensity score
+  gn_val = rep(g0(newW),n)
+  
+  # Estimate outcome regressions
+  Qn_train = c(sim.funs[[sim.num]][[1]](0*A,W),sim.funs[[sim.num]][[1]](0*A+1,W))
+  Q0n_train = Qn_train[1:n]
+  Q1n_train = Qn_train[(n+1):(2*n)]
+  
+  Qn_val = c(sim.funs[[sim.num]][[1]](0*A,newW),sim.funs[[sim.num]][[1]](0*A+1,newW))
+  Q0n_val = Qn_val[1:n]
+  Q1n_val = Qn_val[(n+1):(2*n)]
+  
+  # Compute CATE nuisance parameter (\nu_n)
+  Tn_train <- Q1n_train - Q0n_train
+  Tn_val <- Q1n_val - Q0n_val
+  
+  if(!setequal(S1,names(W))){
+    nuS1_val = predict(ranger(y=Tn_train,x=S1_train), S1_val)$predict
+  } else {
+    nuS1_val = Tn_val
+  }
+  
+  if(!identical(S2,"empty")){
+    nuS2_val = predict(ranger(y=Tn_train,x=S2_train), S2_val)$predict
+  } else {
+    nuS2_val = mean(Tn_train)
+  }
   
   my_list <- list(gn = gn_val,Q0n = Q0n_val,Q1n = Q1n_val,nuS1 = nuS1_val,nuS2 = nuS2_val)
   return(my_list)
@@ -203,14 +261,16 @@ test_gamma_HPC = function(S1,S2,n,n.sims,sim.num,n.boot,alpha){
     S2_val <- W_val[names(W_val) %in% S2]
     
     # Choose the sigma for the kernel based on the "median heuristic"
-    bandwidth_S1 <- median(as.matrix(dist(S1_train)^2))/2
-    bandwidth_S2 <- median(as.matrix(dist(S2_train)^2))/2
+    bandwidth_S1 <- sqrt(median(as.matrix(dist(S1_train)^2))/2) # It can be also without sqrt() - similar result. 
+    bandwidth_S2 <- bandwidth_S1 # We're evaluating whether two elements of the same RKHS space are equal to each other, so bandwidths need to be the same.
 
     ################################################################################
     ##### Compute nuisance parameters and pseudooutcome
     ################################################################################
 
-    nuisance_parameters <- comp_nuisance_params_ranger(Y=Y_train,A=A_train,W=W_train,newW=W_val,S1=S1,S2=S2)
+    nuisance_parameters <- comp_nuisance_params_ranger(Y=Y_train,newY=Y_val,A=A_train,newA=A_val,W=W_train,newW=W_val,S1=S1,S2=S2)
+    #nuisance_parameters <- comp_nuisance_params_SL(Y=Y_train,newY=Y_val,A=A_train,newA=A_val,W=W_train,newW=W_val,S1=S1,S2=S2,SL.library=c('SL.glm','SL.ranger','SL.xgboost'))
+    #nuisance_parameters <- comp_nuisance_params_oracle(Y=Y_train,A=A_train,W=W_train,newW=W_val,S1=S1,S2=S2,sim.num=sim.num)
     gn_val <- nuisance_parameters$gn
     Q1n_val <- nuisance_parameters$Q1n
     Q0n_val <- nuisance_parameters$Q0n
