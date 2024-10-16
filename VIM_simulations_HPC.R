@@ -27,8 +27,8 @@ registerDoParallel(1)
 sim.num <- 4
 
 # Number of simulations to compute the probability of rejection
-n.sims.single.job <- 100
-n.jobs <- 10
+n.sims.single.job <- 25
+n.jobs <- 20
 n.sims_list <- rep(n.sims.single.job,n.jobs)
 
 n.sims <- n.sims_list[this_time]
@@ -37,8 +37,10 @@ n.sims <- n.sims_list[this_time]
 n <- 1000
 
 # Define S1 and S2
-S1 <- c("W1", "W2", "W3", "W4", "W5")
-S2 <- c("W2", "W3", "W4", "W5")
+S1 <- c("W1", "W2", "W3")
+S2 <- c("W2", "W3")
+#S1 <- c("W1", "W2", "W3", "W4", "W5")
+#S2 <- c("W2", "W3", "W4", "W5")
 
 # Set the level of the test
 alpha <- 0.05
@@ -51,7 +53,7 @@ n_boot <- 1000
 res <- test_gamma_HPC(S1=S1,S2=S2,n=n,n.sims=n.sims,sim.num=sim.num,n.boot=n_boot,alpha=alpha)
 
 # Save the out file for the simulation run
-saveRDS(res, paste0("results/VIM_sim_output", "_sim", sim.num,  "_n", n, "_nsims", n.sims,"_test",this_time,".rds"))
+saveRDS(res, paste0("results/VIM_sim_output", "_sim", sim.num,  "_n", n, "_nsims", n.sims,"_ranger",this_time,"_2.rds"))
 
 end_time <- Sys.time()
 print(end_time - start_time)

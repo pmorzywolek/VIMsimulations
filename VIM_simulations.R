@@ -8,6 +8,9 @@ library(SuperLearner)
 library(foreach)
 library(doParallel)
 
+options(java.parameters = "-Xmx5g")
+library(bartMachine)
+
 source('./sim_settings.R')
 source('./functions_test2.R')
 
@@ -24,20 +27,22 @@ registerDoParallel(1)
 sim.num <- 4
 
 # Number of simulations to compute the probability of rejection
-n.sims <- 100
+n.sims <- 10
 
 # Sample size
-n <- 250
+n <- 125
 
 # Define S1 and S2
-S1 <- c("W1", "W2", "W3", "W4", "W5")
-S2 <- c("W2", "W3", "W4", "W5")
+S1 <- c("W1", "W2","W3")
+S2 <- c("W2","W3")
+#S1 <- c("W1", "W2", "W3", "W4", "W5")
+#S2 <- c("W2", "W3", "W4", "W5")
 
 # Set the level of the test
 alpha <- 0.05
 
 # Set the number of bootstrap samples.
-n_boot <- 5000
+n_boot <- 1000
 
 # Run the test
 res <- test_gamma_HPC(S1=S1,S2=S2,n=n,n.sims=n.sims,sim.num=sim.num,n.boot=n_boot,alpha=alpha)
@@ -50,7 +55,7 @@ test.outcome <- as.numeric(res$one_step_RKHSnorm_squared > res$zeta_hat/n)
 prob_reject <- sum(test.outcome)/n.sims
 
 # Save the out file for the simulation run
-#saveRDS(res, paste0("results/VIM_sim_output", "_sim", sim.num,  "_n", n, "_nsims", n.sims,"_test",this_time,".rds"))
+#saveRDS(res, paste0("/home/pmorzywo/VIM/results/VIM_sim_output", "_sim", sim.num,  "_n", n, "_nsims", n.sims,".rds"))
 
 end_time <- Sys.time()
 print(end_time - start_time)
