@@ -1,5 +1,6 @@
 
 # load the packages
+library(hal9001)
 library(KRLS)
 library(KRLS2)
 library(ranger)
@@ -27,7 +28,7 @@ registerDoParallel(1)
 sim.num <- 4
 
 # Number of simulations to compute the probability of rejection
-n.sims <- 10
+n.sims <- 3
 
 # Sample size
 n <- 125

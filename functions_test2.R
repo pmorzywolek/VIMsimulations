@@ -219,17 +219,6 @@ comp_nuisance_params_oracle = function(Y,A,W,newW,S1,S2,sim.num){
   return(my_list)
 }
 
-# Function to compute KRR (Kernel Ridge Regression) matrix
-comp_KRR_matrix = function(W, S, kernelMatrix.S, bandwidth.S, betaS){
-  
-  X_S <- W[names(W) %in% S]
-  Y_S <- kernelMatrix.S %*% betaS
-    
-  betaS_W_S <- KRLS2::krls(X_S, Y_S, b = bandwidth.S,truncate = TRUE)$coeffs
-
-  return(betaS_W_S)
-}
-
 # Function to compute squared RKHS norm of the one-step estimator of gamma
 comp_one_step_RKHSnorm_squared = function(alphaS1,alphaS2,betaS1,betaS2,W_S1,W_S2,K_S1,K_S2,kernelMatrix){
   
@@ -259,20 +248,20 @@ comp_one_step_RKHSnorm_squared = function(alphaS1,alphaS2,betaS1,betaS2,W_S1,W_S
   remainder <- remainder1 + remainder2 + remainder3
   print(remainder)
   
-  kappa_S1_hat <- diag( K_S1 %*% W_S1 %*% kernelMatrix )
-  kappa_S2_hat <- diag( K_S2 %*% W_S2 %*% kernelMatrix )
+  # kappa_S1_hat <- diag( K_S1 %*% W_S1 %*% kernelMatrix )
+  # kappa_S2_hat <- diag( K_S2 %*% W_S2 %*% kernelMatrix )
+  # 
+  # nuS1sq = (t(alphaS1) %*% kernelMatrix %*% alphaS1) / n^2
+  # nuS2sq = (t(alphaS2) %*% kernelMatrix %*% alphaS2) / n^2
+  # alpha_diff = alphaS1 - alphaS2
+  # nu_diff = (t(alpha_diff) %*% kernelMatrix %*% alpha_diff) / n^2
+  # 
+  # ones <- rep(1,n)
+  # kappa1_term <- (t(ones) %*% kernelMatrix %*% ones + t(ones) %*% t(K_S1) %*% W_S1 %*% kernelMatrix %*% W_S1 %*% K_S1 %*% ones - 2 * t(ones) %*% t(K_S1) %*% W_S1 %*% kernelMatrix %*% ones) / n^2
+  # kappa2_term <- (t(ones) %*% kernelMatrix %*% ones + t(ones) %*% t(K_S2) %*% W_S2 %*% kernelMatrix %*% W_S2 %*% K_S2 %*% ones - 2 * t(ones) %*% t(K_S2) %*% W_S2 %*% kernelMatrix %*% ones) / n^2
+  # kappa_diff <- (t(ones) %*% t(K_S1) %*% W_S1 %*% kernelMatrix %*% W_S1 %*% K_S1 %*% ones + t(ones) %*% t(K_S2) %*% W_S2 %*% kernelMatrix %*% W_S2 %*% K_S2 %*% ones - 2 * t(ones) %*% t(K_S1) %*% W_S1 %*% kernelMatrix %*% W_S2 %*% K_S2 %*% ones) / n^2
   
-  nuS1sq = (t(alphaS1) %*% kernelMatrix %*% alphaS1) / n^2
-  nuS2sq = (t(alphaS2) %*% kernelMatrix %*% alphaS2) / n^2
-  alpha_diff = alphaS1 - alphaS2
-  nu_diff = (t(alpha_diff) %*% kernelMatrix %*% alpha_diff) / n^2
-  
-  ones <- rep(1,n)
-  kappa1_term <- (t(ones) %*% kernelMatrix %*% ones + t(ones) %*% t(K_S1) %*% W_S1 %*% kernelMatrix %*% W_S1 %*% K_S1 %*% ones - 2 * t(ones) %*% t(K_S1) %*% W_S1 %*% kernelMatrix %*% ones) / n^2
-  kappa2_term <- (t(ones) %*% kernelMatrix %*% ones + t(ones) %*% t(K_S2) %*% W_S2 %*% kernelMatrix %*% W_S2 %*% K_S2 %*% ones - 2 * t(ones) %*% t(K_S2) %*% W_S2 %*% kernelMatrix %*% ones) / n^2
-  kappa_diff <- (t(ones) %*% t(K_S1) %*% W_S1 %*% kernelMatrix %*% W_S1 %*% K_S1 %*% ones + t(ones) %*% t(K_S2) %*% W_S2 %*% kernelMatrix %*% W_S2 %*% K_S2 %*% ones - 2 * t(ones) %*% t(K_S1) %*% W_S1 %*% kernelMatrix %*% W_S2 %*% K_S2 %*% ones) / n^2
-  
-  mylist <- list(one_step_RKHSnorm_squared=one_step_RKHSnorm_squared,remainder=remainder,nuS1sq=nuS1sq,nuS2sq=nuS2sq,nu_diff=nu_diff,kappa1_term=kappa1_term,kappa2_term=kappa2_term,kappa_diff=kappa_diff)
+  mylist <- list(one_step_RKHSnorm_squared=one_step_RKHSnorm_squared,remainder=remainder)
   return(mylist)
   
 }
@@ -324,43 +313,45 @@ comp_zeta_hat = function(alphaS1,alphaS2,betaS1,betaS2,W_S1,W_S2,K_S1,K_S2,kerne
   return(zeta_hat)
 }
 
-compute_oracle_kappa = function(W,S1,S2,n,sim.num,bandwidth){
-  
+compute_kernel_MC = function(W,S1,S2,n,sim.num,bandwidth){
+
   # Simulate the data from the chosen simulation scenario
   Qbar = sim.funs[[sim.num]][[1]]
   sim.data = sim.funs[[sim.num]][[2]]
-  
+
   S1_dt <- W[names(W) %in% S1]
   S2_dt <- W[names(W) %in% S2]
-  
+
   # Simulate independent set of covariates
   dt_ind_1 <- sim.data(n)
   W_ind_1 <- dt_ind_1$W
-  
+
   dt_ind_2 <- sim.data(n)
   W_ind_2 <- dt_ind_2$W
-  
+
   cond_matrix_S1_ind_1 <- cbind(W[names(W) %in% S1], W_ind_1[!(names(W_ind_1) %in% S1)])
   cond_matrix_S1_ind_2 <- cbind(W[names(W) %in% S1], W_ind_2[!(names(W_ind_2) %in% S1)])
-  
+
   cond_matrix_S2_ind_1 <- cbind(W[names(W) %in% S2], W_ind_1[!(names(W_ind_1) %in% S2)])
   cond_matrix_S2_ind_2 <- cbind(W[names(W) %in% S2], W_ind_2[!(names(W_ind_2) %in% S2)])
-  
+
   M_S1 <- rbind(W,cond_matrix_S1_ind_1,cond_matrix_S1_ind_2)
   M_S2 <- rbind(W,cond_matrix_S2_ind_1,cond_matrix_S2_ind_2)
-  
+
   kernelMatrixS1 <- KRLS::gausskernel(M_S1,sigma=bandwidth)
   kernelMatrixS2 <- KRLS::gausskernel(M_S2,sigma=bandwidth)
-  
-  kernel_S1_1 <- diag(kernelMatrixS1[1:n,(n+1):(2*n)])
-  kernel_S1_2 <- diag(kernelMatrixS1[1:n,(2*n+1):(3*n)])
-  
-  kernel_S2_1 <- diag(kernelMatrixS2[1:n,(n+1):(2*n)])
-  kernel_S2_2 <- diag(kernelMatrixS2[1:n,(2*n+1):(3*n)])
-  
-  mylist <- list(kernel_S1_1=kernel_S1_1,kernel_S1_2=kernel_S1_2,kernel_S2_1=kernel_S2_1,kernel_S2_2=kernel_S2_2)
+
+  kernel_S1_1 <- kernelMatrixS1[1:n,(n+1):(2*n)]
+  kernel_S1_2 <- kernelMatrixS1[1:n,(2*n+1):(3*n)]
+  kernel_S1_3 <- kernelMatrixS1[(n+1):(2*n),(2*n+1):(3*n)]
+
+  kernel_S2_1 <- kernelMatrixS2[1:n,(n+1):(2*n)]
+  kernel_S2_2 <- kernelMatrixS2[1:n,(2*n+1):(3*n)]
+  kernel_S2_3 <- kernelMatrixS2[(n+1):(2*n),(2*n+1):(3*n)]
+
+  mylist <- list(kernel_S1_1=kernel_S1_1,kernel_S1_2=kernel_S1_2,kernel_S1_3=kernel_S1_3,kernel_S2_1=kernel_S2_1,kernel_S2_2=kernel_S2_2,kernel_S2_3=kernel_S2_3)
   return(mylist)
-  
+
 }
 
 # Function to compute the test of zero-importance on HPC
@@ -368,8 +359,8 @@ test_gamma_HPC = function(S1,S2,n,n.sims,sim.num,n.boot,alpha){
   # The function allows for running the simulations for different sample sizes through "array" in slurm
   
   # Data frame for the output
-  res <- data.frame(matrix(nrow=1,ncol=12))
-  colnames(res) <- c("one_step_RKHSnorm_squared","zeta_hat","remainder","nuS1sq","nuS2sq","nu_diff","kappa_S1_diff1","kappa_S1_diff2","kappa_S1_diff3","kappa_S2_diff1","kappa_S2_diff2","kappa_S2_diff3")
+  res <- data.frame(matrix(nrow=1,ncol=3))
+  colnames(res) <- c("one_step_RKHSnorm_squared","zeta_hat","remainder")
   
   res <- foreach (i=1:n.sims,
                   .combine=rbind,
@@ -409,10 +400,10 @@ test_gamma_HPC = function(S1,S2,n,n.sims,sim.num,n.boot,alpha){
     ##### Compute nuisance parameters and pseudooutcome
     ################################################################################
     
-    SL.library=c('SL.ranger','SL.earth','SL.glmnet','SL.xgboost','SL.gam','SL.glm','SL.bartMachine')
-    #nuisance_parameters <- comp_nuisance_params_ranger(Y=Y_train,A=A_train,W=W_train,newW=W_val,S1=S1,S2=S2)
+    SL.library=c('SL.ranger','SL.earth','SL.glmnet','SL.gam','SL.glm','SL.hal9001')
+    nuisance_parameters <- comp_nuisance_params_ranger(Y=Y_train,A=A_train,W=W_train,newW=W_val,S1=S1,S2=S2)
     #nuisance_parameters <- comp_nuisance_params_SL(Y=Y_train,A=A_train,W=W_train,newW=W_val,S1=S1,S2=S2,SL.library=SL.library)
-    nuisance_parameters <- comp_nuisance_params_oracle(Y=Y_train,A=A_train,W=W_train,newW=W_val,S1=S1,S2=S2,sim.num=sim.num)
+    #nuisance_parameters <- comp_nuisance_params_oracle(Y=Y_train,A=A_train,W=W_train,newW=W_val,S1=S1,S2=S2,sim.num=sim.num)
     gn_val <- nuisance_parameters$gn
     Q1n_val <- nuisance_parameters$Q1n
     Q0n_val <- nuisance_parameters$Q0n
@@ -427,8 +418,8 @@ test_gamma_HPC = function(S1,S2,n,n.sims,sim.num,n.boot,alpha){
     betaS2_val <- psi_val - nuS2_val
     
     ### Compute alphas
-    alphaS1_val <- nuS1_val; print(head(alphaS1_val))
-    alphaS2_val <- nuS2_val; print(head(alphaS2_val))
+    alphaS1_val <- nuS1_val
+    alphaS2_val <- nuS2_val
 
     ################################################################################
     ##### Compute the squared RKHS norm of the one-step estimator
@@ -439,24 +430,21 @@ test_gamma_HPC = function(S1,S2,n,n.sims,sim.num,n.boot,alpha){
     kernelMatrixS2_val <- KRLS::gausskernel(S2_val,sigma=bandwidth)
     kernelMatrix_val <- KRLS::gausskernel(W_val,sigma=bandwidth)
     
-    kernelMatrixW1_val <- KRLS::gausskernel(W_val$W1,sigma=bandwidth)
+    Y_S1 <- kernelMatrixS1_val %*% rep(1/n,n)
+    Y_S2 <- kernelMatrixS2_val %*% rep(1/n,n)
 
-    Y_S1 <- kernelMatrixS1_val %*% betaS1_val
-    Y_S2 <- kernelMatrixS2_val %*% betaS2_val
-    
     klrs_S1 <- cv_klrs(x = S1_val, y = Y_S1, k_folds = 5, b=bandwidth)
     klrs_S2 <- cv_klrs(x = S2_val, y = Y_S2, k_folds = 5, b=bandwidth)
-    
-    #lambda_S1 <- klrs_S1$lambda
+
     if(!setequal(S1,names(W_train))){
       lambda_S1 <- klrs_S1$lambda
     } else {
       lambda_S1 <- 0
     }
     lambda_S2 <- klrs_S2$lambda
-    
-    W_S1_val <- chol2inv(chol((kernelMatrixS1_val + lambda_S1 * diag(rep(1,n))))) 
-    W_S2_val <- chol2inv(chol((kernelMatrixS2_val + lambda_S2 * diag(rep(1,n))))) 
+
+    W_S1_val <- chol2inv(chol((kernelMatrixS1_val + lambda_S1 * diag(rep(1,n)))))
+    W_S2_val <- chol2inv(chol((kernelMatrixS2_val + lambda_S2 * diag(rep(1,n)))))
     
     # cfS1_1 <- klrs_S1$model$coeffs
     # cfS1_2 <- W_S1_val %*% Y_S1
@@ -468,49 +456,57 @@ test_gamma_HPC = function(S1,S2,n,n.sims,sim.num,n.boot,alpha){
     # print(head(cfS2_2))
     
     # Compute oracle CME (conditional mean embedding)
-    oracle_kappa_list <- compute_oracle_kappa(W=W_val,S1=S1,S2=S2,n=n,sim.num=sim.num,bandwidth=bandwidth)
-    matrix_kernel_S1_1 <- c()
-    matrix_kernel_S1_2 <- c()
+    # oracle_kappa_list <- c()
+    # matrix_kernel_S1_1 <- c()
+    # matrix_kernel_S1_2 <- c()
+    # matrix_kernel_S1_3 <- c()
+    # 
+    # matrix_kernel_S2_1 <- c()
+    # matrix_kernel_S2_2 <- c()
+    # matrix_kernel_S2_3 <- c()
+    # 
+    # remainder_vect_S1 <- c()
+    # remainder_vect_S2 <- c()
     
-    matrix_kernel_S2_1 <- c()
-    matrix_kernel_S2_2 <- c()
+    # m <- 100
+    # for (i in 1:m) {
+    #   oracle_kappa_list <- compute_kernel_MC(W=W_val,S1=S1,S2=S2,n=n,sim.num=sim.num,bandwidth=bandwidth)
+    #   matrix_kernel_S1_1 <- oracle_kappa_list$kernel_S1_1
+    #   matrix_kernel_S1_2 <- oracle_kappa_list$kernel_S1_2
+    #   matrix_kernel_S1_3 <- oracle_kappa_list$kernel_S1_3
+    #   
+    #   matrix_kernel_S2_1 <- oracle_kappa_list$kernel_S2_1
+    #   matrix_kernel_S2_2 <- oracle_kappa_list$kernel_S2_2
+    #   matrix_kernel_S2_3 <- oracle_kappa_list$kernel_S2_3
+    #   
+    #   normsq_kappa_hat_S1 <-  diag(kernelMatrixS1_val  %*% W_S1_val %*% kernelMatrix_val %*% W_S1_val %*% kernelMatrixS1_val)
+    #   normsq_kappa_hat_S2 <-  diag(kernelMatrixS2_val  %*% W_S1_val %*% kernelMatrix_val %*% W_S1_val %*% kernelMatrixS2_val)
+    #   
+    #   kappa_hat_S1_1 <- diag(kernelMatrixS1_val %*% W_S1_val %*% matrix_kernel_S1_1)
+    #   kappa_hat_S1_2 <- diag(kernelMatrixS1_val %*% W_S1_val %*% matrix_kernel_S1_2)
+    #   
+    #   kappa_hat_S2_1 <- diag(kernelMatrixS2_val %*% W_S2_val %*% matrix_kernel_S2_1)
+    #   kappa_hat_S2_2 <- diag(kernelMatrixS2_val %*% W_S2_val %*% matrix_kernel_S2_2)
+    #   
+    #   remainder_vect_S1 <- c(remainder_vect_S1, mean(normsq_kappa_hat_S1 - kappa_hat_S1_1 - kappa_hat_S1_2 + diag(matrix_kernel_S1_3)))
+    #   remainder_vect_S2 <- c(remainder_vect_S2, mean(normsq_kappa_hat_S2 - kappa_hat_S2_1 - kappa_hat_S2_2 + diag(matrix_kernel_S2_3)))
+    # }
+    # 
+    # res$remainder_S1 <-  mean(remainder_vect_S1)
+    # res$remainder_S2 <-  mean(remainder_vect_S2)
     
-    m <- 100
-    for (i in 1:m) {
-      oracle_kappa_list <- compute_oracle_kappa(W=W_val,S1=S1,S2=S2,n=n,sim.num=sim.num,bandwidth=bandwidth)
-      matrix_kernel_S1_1 <- rbind(matrix_kernel_S1_1, oracle_kappa_list$kernel_S1_1);  print(head(matrix_kernel_S1_1))
-      matrix_kernel_S1_2 <- rbind(matrix_kernel_S1_2, oracle_kappa_list$kernel_S1_2)
-      
-      matrix_kernel_S2_1 <- rbind(matrix_kernel_S2_1, oracle_kappa_list$kernel_S2_1)
-      matrix_kernel_S2_2 <- rbind(matrix_kernel_S2_2, oracle_kappa_list$kernel_S2_2)
-    }
-    
-    kernel_S1_1 <- colMeans(matrix_kernel_S1_1)
-    kernel_S1_2 <- colMeans(matrix_kernel_S1_2)
-    
-    kernel_S2_1 <- colMeans(matrix_kernel_S2_1)
-    kernel_S2_2 <- colMeans(matrix_kernel_S2_2)
-   
-    kappa_hat_S1 <- diag(kernelMatrixS1_val %*% W_S1_val %*% kernelMatrix_val)
-    kappa_hat_S2 <- diag(kernelMatrixS2_val %*% W_S2_val %*% kernelMatrix_val)
-    
-    res$kappa_S1_diff1 <-  mean((kappa_hat_S1 - kernel_S1_1)^2)
-    res$kappa_S1_diff2 <-  mean((kappa_hat_S1 - kernel_S1_2)^2)
-    res$kappa_S1_diff3 <-  mean((kappa_hat_S1 - kernel_S1_1)*(kappa_hat_S1 - kernel_S1_2))
-    
-    res$kappa_S2_diff1 <-  mean((kappa_hat_S2 - kernel_S2_1)^2)
-    res$kappa_S2_diff2 <-  mean((kappa_hat_S2 - kernel_S2_2)^2)
-    res$kappa_S2_diff3 <-  mean((kappa_hat_S2 - kernel_S2_1)*(kappa_hat_S2 - kernel_S2_2))
+    # res$kappa_S1_diff1 <-  mean((kappa_hat_S1 - kernel_S1_1)^2)
+    # res$kappa_S1_diff2 <-  mean((kappa_hat_S1 - kernel_S1_2)^2)
+    # res$kappa_S1_diff3 <-  mean((kappa_hat_S1 - kernel_S1_1)*(kappa_hat_S1 - kernel_S1_2))
+    # 
+    # res$kappa_S2_diff1 <-  mean((kappa_hat_S2 - kernel_S2_1)^2)
+    # res$kappa_S2_diff2 <-  mean((kappa_hat_S2 - kernel_S2_2)^2)
+    # res$kappa_S2_diff3 <-  mean((kappa_hat_S2 - kernel_S2_1)*(kappa_hat_S2 - kernel_S2_2))
     
     # Compute the RKHS norm of the one-step estimator
     output_list <- comp_one_step_RKHSnorm_squared(alphaS1=alphaS1_val,alphaS2=alphaS2_val,betaS1=betaS1_val,betaS2=betaS2_val,W_S1=W_S1_val,W_S2=W_S2_val,K_S1=kernelMatrixS1_val,K_S2=kernelMatrixS2_val,kernelMatrix=kernelMatrix_val)
     res$one_step_RKHSnorm_squared <-  as.numeric(output_list$one_step_RKHSnorm_squared)
     res$remainder <-  as.numeric(output_list$remainder)
-    res$nuS1sq <-  as.numeric(output_list$nuS1sq)
-    res$nuS2sq <-  as.numeric(output_list$nuS2sq)
-    res$nu_diff <-  as.numeric(output_list$nu_diff)
-    #res$kappa1_term <-  as.numeric(output_list$kappa1_term)
-    #res$kappa2_term <-  as.numeric(output_list$kappa2_term)
     
     ################################################################################
     ##### Compute the threshold using bootstrap
