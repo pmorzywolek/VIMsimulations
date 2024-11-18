@@ -6,27 +6,24 @@ library(ranger)
 library(foreach)
 library(doParallel)
 
-options(java.parameters = "-Xmx5g")
-library(bartMachine)
-
+#options(java.parameters = "-Xmx5g")
+#library(bartMachine)
 
 ### Function to compute nuisance parameters using ranger
 comp_nuisance_params_ranger = function(Y,A,W,newW,S1,S2){
   
-  S1_train <- W[names(W) %in% S1]
-  S2_train <- W[names(W) %in% S2]
+  S1_train <- W[names(W) %in% S1]; print(head(S1_train))
+  S2_train <- W[names(W) %in% S2]; print(head(S2_train))
   S1_val <- newW[names(newW) %in% S1]
   S2_val <- newW[names(newW) %in% S2]
   
   # Sample splitting for nuisance parameter estimation
-  split <- floor((nrow(W)/2))         #define % of training A and training B set
-  v <- as.vector(c(rep(TRUE,split),rep(FALSE,split))) #create 50% TRUE, 50% FALSE
-  ind <- sample(v) #Sample them randomly. 
+  split <- floor((nrow(W)/2))                         # define % of training A and training B set
+  v <- as.vector(c(rep(TRUE,split),rep(FALSE,split))) # create 50% TRUE, 50% FALSE
+  ind <- sample(v)                                    # Sample them randomly. 
   
   W_trainA <- W[ind,] 
   W_trainB <- W[!ind,]
-  print(dim(W_trainA))
-  print(dim(W_trainB))
   
   A_trainA <- A[ind] 
   A_trainB <- A[!ind]
@@ -34,11 +31,11 @@ comp_nuisance_params_ranger = function(Y,A,W,newW,S1,S2){
   Y_trainA <- Y[ind] 
   Y_trainB <- Y[!ind]
   
-  S1_trainA <- S1_train[ind,] 
-  S1_trainB <- S1_train[!ind,]
+  S1_trainA <- S1_train[ind, ,drop=FALSE]
+  S1_trainB <- S1_train[!ind, ,drop=FALSE]
   
-  S2_trainA <- S2_train[ind,] 
-  S2_trainB <- S2_train[!ind,]
+  S2_trainA <- S2_train[ind, ,drop=FALSE] 
+  S2_trainB <- S2_train[!ind, ,drop=FALSE]
   
   n_train <- nrow(W)
   n_trainA <- nrow(W_trainA)
@@ -46,12 +43,6 @@ comp_nuisance_params_ranger = function(Y,A,W,newW,S1,S2){
   n_val <- nrow(newW)
   
   # Estimate the propensity score
-  
-  # gn_train = rep(g0(W),n_train)
-  # gn_trainA = gn_train[ind]
-  # gn_trainB = gn_train[!ind]
-  # gn_val = rep(g0(newW),n_val)
-  
   gn_model = ranger(y=A_trainA,x=W_trainA)
   gn_trainB = predict(gn_model, W_trainB)$predict
   gn_val = predict(gn_model, newW)$predict
@@ -59,17 +50,14 @@ comp_nuisance_params_ranger = function(Y,A,W,newW,S1,S2){
   # Estimate outcome regressions
   Qn_model = ranger(y=Y_trainA,x=data.frame(W=W_trainA,A=A_trainA))
   
-  #Qn_trainA = predict(ranger(y=Y_trainB,x=data.frame(W=W_trainB,A=A_trainB)), data.frame(W=rbind(W_trainA,W_trainA),A=rep(c(0,1),each=n_trainA)))$predict
   Qn_trainA = predict(Qn_model, data.frame(W=rbind(W_trainA,W_trainA),A=rep(c(0,1),each=n_trainA)))$predict
   Q0n_trainA = Qn_trainA[1:n_trainA]
   Q1n_trainA = Qn_trainA[(n_trainA+1):(2*n_trainA)]
   
-  #Qn_trainB = predict(ranger(y=Y_trainA,x=data.frame(W=W_trainA,A=A_trainA)), data.frame(W=rbind(W_trainB,W_trainB),A=rep(c(0,1),each=n_trainB)))$predict
   Qn_trainB = predict(Qn_model, data.frame(W=rbind(W_trainB,W_trainB),A=rep(c(0,1),each=n_trainB)))$predict
   Q0n_trainB = Qn_trainB[1:n_trainB]
   Q1n_trainB = Qn_trainB[(n_trainB+1):(2*n_trainB)]
   
-  #Qn_val = predict(ranger(y=Y,x=data.frame(W=W,A=A)), data.frame(W=rbind(newW,newW),A=rep(c(0,1),each=n_val)))$predict
   Qn_val = predict(Qn_model, data.frame(W=rbind(newW,newW),A=rep(c(0,1),each=n_val)))$predict
   Q0n_val = Qn_val[1:n_val]
   Q1n_val = Qn_val[(n_val+1):(2*n_val)]
@@ -86,7 +74,7 @@ comp_nuisance_params_ranger = function(Y,A,W,newW,S1,S2){
     nuS1_val = Tn_val
   }
   
-  if(!identical(S2,"empty")){
+  if(!identical(S2,NULL)){
     nuS2_val = predict(ranger(y=Tn_trainB,x=S2_trainB), S2_val)$predict
   } else {
     nuS2_val = rep(mean(Tn_val),length(Tn_val))
@@ -105,9 +93,9 @@ comp_nuisance_params_SL = function(Y,A,W,newW,S1,S2,SL.library=NULL){
   S2_val <- newW[names(newW) %in% S2]
   
   # Sample splitting for nuisance parameter estimation
-  split <- floor((nrow(W)/2))         #define % of training A and training B set
-  v <- as.vector(c(rep(TRUE,split),rep(FALSE,split))) #create 50% TRUE, 50% FALSE
-  ind <- sample(v) #Sample them randomly. 
+  split <- floor((nrow(W)/2))                         # define % of training A and training B set
+  v <- as.vector(c(rep(TRUE,split),rep(FALSE,split))) # create 50% TRUE, 50% FALSE
+  ind <- sample(v)                                    # Sample them randomly. 
   
   W_trainA <- W[ind,] 
   W_trainB <- W[!ind,]
@@ -130,7 +118,6 @@ comp_nuisance_params_SL = function(Y,A,W,newW,S1,S2,SL.library=NULL){
   n_val=nrow(newW)
   
   # Estimate the propensity score
-  
   gn_model = SuperLearner(Y=A,X=W,SL.library=SL.library,family='binomial')
   gn_trainB = as.vector(predict(gn_model, newdata = W_trainB, onlySL = TRUE)$pred)
   gn_val = as.vector(predict(gn_model, newdata = newW, onlySL = TRUE)$pred)
@@ -140,17 +127,14 @@ comp_nuisance_params_SL = function(Y,A,W,newW,S1,S2,SL.library=NULL){
   #print(Qn_model$coef)
 
   Qn_trainA <- as.vector(predict(Qn_model, newdata = data.frame(W=rbind(W_trainA,W_trainA),A=rep(c(0,1),each=n_trainA)), onlySL = TRUE)$pred)
-  #Qn_trainA = tryCatch(SuperLearner(Y=Y_trainB,X=data.frame(W=W_trainB,A=A_trainB),newX=data.frame(W=rbind(W_trainA,W_trainA),A=rep(c(0,1),each=n_trainA)),SL.library=SL.library)$SL.predict[,1],error=function(e){print("all SL coefficients 0");rep(0,2*n_trainA)})
   Q0n_trainA = Qn_trainA[1:n_trainA]
   Q1n_trainA = Qn_trainA[(n_trainA+1):(2*n_trainA)]
 
   Qn_trainB <- as.vector(predict(Qn_model, newdata = data.frame(W=rbind(W_trainB,W_trainB),A=rep(c(0,1),each=n_trainB)), onlySL = TRUE)$pred)
-  #Qn_trainB = tryCatch(SuperLearner(Y=Y_trainA,X=data.frame(W=W_trainA,A=A_trainA),newX=data.frame(W=rbind(W_trainB,W_trainB),A=rep(c(0,1),each=n_trainB)),SL.library=SL.library)$SL.predict[,1],error=function(e){print("all SL coefficients 0");rep(0,2*n_trainB)})
   Q0n_trainB = Qn_trainB[1:n_trainB]
   Q1n_trainB = Qn_trainB[(n_trainB+1):(2*n_trainB)]
 
   Qn_val <- as.vector(predict(Qn_model, newdata = data.frame(W=rbind(newW,newW),A=rep(c(0,1),each=n_val)), onlySL = TRUE)$pred)
-  #Qn_val = tryCatch(SuperLearner(Y=Y,X=data.frame(W=W,A=A),newX=data.frame(W=rbind(newW,newW),A=rep(c(0,1),each=n_val)),SL.library=SL.library)$SL.predict[,1],error=function(e){print("all SL coefficients 0");rep(0,2*n_val)})
   Q0n_val = Qn_val[1:n_val]
   Q1n_val = Qn_val[(n_val+1):(2*n_val)]
   
@@ -246,20 +230,7 @@ comp_one_step_RKHSnorm_squared = function(alphaS1,alphaS2,betaS1,betaS2,W_S1,W_S
   remainder2 <- (t(alphaS2) %*% kernelMatrix %*% alphaS2 + t(alphaS2) %*% t(K_S2) %*% W_S2 %*% kernelMatrix %*% W_S2 %*% K_S2 %*% alphaS2 - 2 * t(alphaS2) %*% t(K_S2) %*% W_S2 %*% kernelMatrix %*% alphaS2) / n^2
   remainder3 <- (t(alphaS1) %*% kernelMatrix %*% alphaS2 + t(alphaS1) %*% t(K_S1) %*% W_S1 %*% kernelMatrix %*% W_S2 %*% K_S2 %*% alphaS2 - t(alphaS1) %*% t(K_S1) %*% W_S1 %*% kernelMatrix %*% alphaS2 - t(alphaS2) %*% t(K_S2) %*% W_S2 %*% kernelMatrix %*% alphaS1) / n^2
   remainder <- remainder1 + remainder2 + remainder3
-  print(remainder)
-  
-  # kappa_S1_hat <- diag( K_S1 %*% W_S1 %*% kernelMatrix )
-  # kappa_S2_hat <- diag( K_S2 %*% W_S2 %*% kernelMatrix )
-  # 
-  # nuS1sq = (t(alphaS1) %*% kernelMatrix %*% alphaS1) / n^2
-  # nuS2sq = (t(alphaS2) %*% kernelMatrix %*% alphaS2) / n^2
-  # alpha_diff = alphaS1 - alphaS2
-  # nu_diff = (t(alpha_diff) %*% kernelMatrix %*% alpha_diff) / n^2
-  # 
-  # ones <- rep(1,n)
-  # kappa1_term <- (t(ones) %*% kernelMatrix %*% ones + t(ones) %*% t(K_S1) %*% W_S1 %*% kernelMatrix %*% W_S1 %*% K_S1 %*% ones - 2 * t(ones) %*% t(K_S1) %*% W_S1 %*% kernelMatrix %*% ones) / n^2
-  # kappa2_term <- (t(ones) %*% kernelMatrix %*% ones + t(ones) %*% t(K_S2) %*% W_S2 %*% kernelMatrix %*% W_S2 %*% K_S2 %*% ones - 2 * t(ones) %*% t(K_S2) %*% W_S2 %*% kernelMatrix %*% ones) / n^2
-  # kappa_diff <- (t(ones) %*% t(K_S1) %*% W_S1 %*% kernelMatrix %*% W_S1 %*% K_S1 %*% ones + t(ones) %*% t(K_S2) %*% W_S2 %*% kernelMatrix %*% W_S2 %*% K_S2 %*% ones - 2 * t(ones) %*% t(K_S1) %*% W_S1 %*% kernelMatrix %*% W_S2 %*% K_S2 %*% ones) / n^2
+  #print(remainder)
   
   mylist <- list(one_step_RKHSnorm_squared=one_step_RKHSnorm_squared,remainder=remainder)
   return(mylist)
@@ -306,6 +277,7 @@ comp_zeta_hat = function(alphaS1,alphaS2,betaS1,betaS2,W_S1,W_S2,K_S1,K_S2,kerne
     boot <- c( boot, (term_S1tilde_S1tilde + term_S2tilde_S2tilde - 2 * term_S1tilde_S2tilde) * n) 
   
   }
+  
   # Compute the threshold estimate
   zeta_hat <- quantile(boot, 1-alpha)
   #print(summary(boot))
@@ -313,58 +285,15 @@ comp_zeta_hat = function(alphaS1,alphaS2,betaS1,betaS2,W_S1,W_S2,K_S1,K_S2,kerne
   return(zeta_hat)
 }
 
-compute_kernel_MC = function(W,S1,S2,n,sim.num,bandwidth){
-
-  # Simulate the data from the chosen simulation scenario
-  Qbar = sim.funs[[sim.num]][[1]]
-  sim.data = sim.funs[[sim.num]][[2]]
-
-  S1_dt <- W[names(W) %in% S1]
-  S2_dt <- W[names(W) %in% S2]
-
-  # Simulate independent set of covariates
-  dt_ind_1 <- sim.data(n)
-  W_ind_1 <- dt_ind_1$W
-
-  dt_ind_2 <- sim.data(n)
-  W_ind_2 <- dt_ind_2$W
-
-  cond_matrix_S1_ind_1 <- cbind(W[names(W) %in% S1], W_ind_1[!(names(W_ind_1) %in% S1)])
-  cond_matrix_S1_ind_2 <- cbind(W[names(W) %in% S1], W_ind_2[!(names(W_ind_2) %in% S1)])
-
-  cond_matrix_S2_ind_1 <- cbind(W[names(W) %in% S2], W_ind_1[!(names(W_ind_1) %in% S2)])
-  cond_matrix_S2_ind_2 <- cbind(W[names(W) %in% S2], W_ind_2[!(names(W_ind_2) %in% S2)])
-
-  M_S1 <- rbind(W,cond_matrix_S1_ind_1,cond_matrix_S1_ind_2)
-  M_S2 <- rbind(W,cond_matrix_S2_ind_1,cond_matrix_S2_ind_2)
-
-  kernelMatrixS1 <- KRLS::gausskernel(M_S1,sigma=bandwidth)
-  kernelMatrixS2 <- KRLS::gausskernel(M_S2,sigma=bandwidth)
-
-  kernel_S1_1 <- kernelMatrixS1[1:n,(n+1):(2*n)]
-  kernel_S1_2 <- kernelMatrixS1[1:n,(2*n+1):(3*n)]
-  kernel_S1_3 <- kernelMatrixS1[(n+1):(2*n),(2*n+1):(3*n)]
-
-  kernel_S2_1 <- kernelMatrixS2[1:n,(n+1):(2*n)]
-  kernel_S2_2 <- kernelMatrixS2[1:n,(2*n+1):(3*n)]
-  kernel_S2_3 <- kernelMatrixS2[(n+1):(2*n),(2*n+1):(3*n)]
-
-  mylist <- list(kernel_S1_1=kernel_S1_1,kernel_S1_2=kernel_S1_2,kernel_S1_3=kernel_S1_3,kernel_S2_1=kernel_S2_1,kernel_S2_2=kernel_S2_2,kernel_S2_3=kernel_S2_3)
-  return(mylist)
-
-}
-
 # Function to compute the test of zero-importance on HPC
 test_gamma_HPC = function(S1,S2,n,n.sims,sim.num,n.boot,alpha){
-  # The function allows for running the simulations for different sample sizes through "array" in slurm
   
+  # The function allows for running the simulations for different sample sizes through "array" in slurm
   # Data frame for the output
   res <- data.frame(matrix(nrow=1,ncol=3))
   colnames(res) <- c("one_step_RKHSnorm_squared","zeta_hat","remainder")
   
-  res <- foreach (i=1:n.sims,
-                  .combine=rbind,
-                  .packages=c("ranger","SuperLearner","KRLS","KRLS2","rlearner")) %dopar% {
+  for(i in 1:n.sims){
     
     ################################################################################
     ##### Simulate the data
@@ -426,13 +355,13 @@ test_gamma_HPC = function(S1,S2,n,n.sims,sim.num,n.boot,alpha){
     ################################################################################
 
     # Compute the Gram matrix for K_S1, K_S2 and K
+    kernelMatrix_val <- KRLS::gausskernel(W_val,sigma=bandwidth)
     kernelMatrixS1_val <- KRLS::gausskernel(S1_val,sigma=bandwidth)
     kernelMatrixS2_val <- KRLS::gausskernel(S2_val,sigma=bandwidth)
-    kernelMatrix_val <- KRLS::gausskernel(W_val,sigma=bandwidth)
     
     Y_S1 <- kernelMatrixS1_val %*% rep(1/n,n)
     Y_S2 <- kernelMatrixS2_val %*% rep(1/n,n)
-
+    
     klrs_S1 <- cv_klrs(x = S1_val, y = Y_S1, k_folds = 5, b=bandwidth)
     klrs_S2 <- cv_klrs(x = S2_val, y = Y_S2, k_folds = 5, b=bandwidth)
 
@@ -505,23 +434,25 @@ test_gamma_HPC = function(S1,S2,n,n.sims,sim.num,n.boot,alpha){
     
     # Compute the RKHS norm of the one-step estimator
     output_list <- comp_one_step_RKHSnorm_squared(alphaS1=alphaS1_val,alphaS2=alphaS2_val,betaS1=betaS1_val,betaS2=betaS2_val,W_S1=W_S1_val,W_S2=W_S2_val,K_S1=kernelMatrixS1_val,K_S2=kernelMatrixS2_val,kernelMatrix=kernelMatrix_val)
-    res$one_step_RKHSnorm_squared <-  as.numeric(output_list$one_step_RKHSnorm_squared)
-    res$remainder <-  as.numeric(output_list$remainder)
+    
+    one_step_RKHSnorm_squared0 <-  as.numeric(output_list$one_step_RKHSnorm_squared)
+    remainder0 <-  as.numeric(output_list$remainder)
     
     ################################################################################
     ##### Compute the threshold using bootstrap
     ################################################################################
     
     # Compute the threshold estimate using bootstrap
-    res$zeta_hat <- as.numeric(comp_zeta_hat(alphaS1=alphaS1_val,alphaS2=alphaS2_val,betaS1=betaS1_val,betaS2=betaS2_val,W_S1=W_S1_val,W_S2=W_S2_val,K_S1=kernelMatrixS1_val,K_S2=kernelMatrixS2_val,kernelMatrix=kernelMatrix_val,n_boot=n_boot,alpha=alpha))
+    zeta_hat0 <- as.numeric(comp_zeta_hat(alphaS1=alphaS1_val,alphaS2=alphaS2_val,betaS1=betaS1_val,betaS2=betaS2_val,W_S1=W_S1_val,W_S2=W_S2_val,K_S1=kernelMatrixS1_val,K_S2=kernelMatrixS2_val,kernelMatrix=kernelMatrix_val,n_boot=n_boot,alpha=alpha))
+    
+    res[i,] <-c(one_step_RKHSnorm_squared0,zeta_hat0,remainder0)
     
     end_time <- Sys.time()
     cat(end_time - start_time, n,i,"\n")
-    
-    res
-    
   }
-
+  
+  return(res)
+  
 }
 
 # Function to generate the permutation of the set of variables for the Monte Carlo simulation of the Shapley value
@@ -544,7 +475,7 @@ sample_permutations = function(S, N.MC){
     if(position > 1){
       S2 <- S_permutations[1:(position - 1),i]
     } else {
-      S2 <- c("empty")
+      S2 <- NULL
     }
     
     S1 <- c(S2, specified_element)
@@ -562,11 +493,9 @@ test_Shapley_HPC = function(S,var.index,n,n.sims,sim.num,n.boot,alpha,N.MC){
   
   # Data frame for the output
   res <- data.frame(matrix(nrow=1,ncol=3))
-  colnames(res) <- c("Shapley_one_step_RKHSnorm_squared", "Shapley_zeta_hat", "n_times_Shapley_one_step_RKHSnorm_squared")
+  colnames(res) <- c("Shapley_one_step_RKHSnorm_squared", "Shapley_zeta_hat", "remainder")
   
-  res <- foreach (i=1:n.sims,
-                  .combine=rbind,
-                  .packages=c("ranger","SuperLearner","KRLS","KRLS2","rlearner")) %dopar% {
+  for(i in 1:n.sims){
                     
                     ################################################################################
                     ##### Simulate the data
@@ -590,14 +519,25 @@ test_Shapley_HPC = function(S,var.index,n,n.sims,sim.num,n.boot,alpha,N.MC){
                     A_val <- dt_val$A
                     Y_val <- dt_val$Y
                     
-                    
                     # Simulate the permutations
                     my_list <- sample_permutations(S,N.MC)
                     
+                    S1_list <- my_list$S1_list
+                    S2_list <- my_list$S2_list
+                    
+                    alphaS1_list <- c()
+                    alphaS2_list <- c()
+                    betaS1_list <- c()
+                    betaS2_list <- c()
+                    K_S1_list <- c()
+                    K_S2_list <- c()
+                    W_S1_list <- c()
+                    W_S2_list <- c()
+                    
                     for (j in 1:N.MC){
                       
-                      S1 <- S1_list[j]
-                      S2 <- S2_list[j] 
+                      S1 <- S1_list[[j]]
+                      S2 <- S2_list[[j]]
                       
                       S1_train <- W_train[names(W_train) %in% S1]
                       S2_train <- W_train[names(W_train) %in% S2]
@@ -616,6 +556,7 @@ test_Shapley_HPC = function(S,var.index,n,n.sims,sim.num,n.boot,alpha,N.MC){
                       ################################################################################
                       
                       nuisance_parameters <- comp_nuisance_params_ranger(Y=Y_train,A=A_train,W=W_train,newW=W_val,S1=S1,S2=S2)
+                      #nuisance_parameters <- comp_nuisance_params_oracle(Y=Y_train,A=A_train,W=W_train,newW=W_val,S1=S1,S2=S2,sim.num=sim.num)
                       gn_val <- nuisance_parameters$gn
                       Q1n_val <- nuisance_parameters$Q1n
                       Q0n_val <- nuisance_parameters$Q0n
@@ -627,33 +568,33 @@ test_Shapley_HPC = function(S,var.index,n,n.sims,sim.num,n.boot,alpha,N.MC){
                       
                       ### Compute betas
                       betaS1_val <- psi_val - nuS1_val
-                      betaS2_val <- psi_val - nuS2_val
+                      #print(head(S2))
+                      if(!identical(S2,NULL)){
+                        betaS2_val <- psi_val - nuS2_val
+                      } else {
+                        betaS2_val <- rep(0,length(betaS1_val))
+                      }
                       
                       ### Compute alphas
                       alphaS1_val <- nuS1_val
                       alphaS2_val <- nuS2_val
                       
                       # Compute conditional mean embedding (using kernel ridge regression)
-                      Y_S1 <- kernelMatrixS1_val %*% betaS1_val
-                      Y_S2 <- kernelMatrixS2_val %*% betaS2_val
+                      Y_S1 <- kernelMatrixS1_val %*% rep(1/n,n)
+                      Y_S2 <- kernelMatrixS2_val %*% rep(1/n,n)
                       
                       klrs_S1 <- cv_klrs(x = S1_val, y = Y_S1, k_folds = 5, b=bandwidth)
                       klrs_S2 <- cv_klrs(x = S2_val, y = Y_S2, k_folds = 5, b=bandwidth)
                       
-                      lambda_S1 <- klrs_S1$lambda
+                      if(!setequal(S1,names(W_train))){
+                        lambda_S1 <- klrs_S1$lambda
+                      } else {
+                        lambda_S1 <- 0
+                      }
                       lambda_S2 <- klrs_S2$lambda
                       
                       W_S1_val <- chol2inv(chol((kernelMatrixS1_val + lambda_S1 * diag(rep(1,n)))))
                       W_S2_val <- chol2inv(chol((kernelMatrixS2_val + lambda_S2 * diag(rep(1,n)))))
-                      
-                      cfS1_1 <- klrs_S1$model$coeffs
-                      cfS1_2 <- W_S1_val %*% Y_S1
-                      cfS2_1 <- klrs_S2$model$coeffs
-                      cfS2_2 <- W_S2_val %*% Y_S2
-                      print(head(cfS1_1))
-                      print(head(cfS1_2))
-                      print(head(cfS2_1))
-                      print(head(cfS2_2))
                       
                       alphaS1_list[[j]] <- alphaS1_val
                       alphaS2_list[[j]] <- alphaS2_val
@@ -676,22 +617,69 @@ test_Shapley_HPC = function(S,var.index,n,n.sims,sim.num,n.boot,alpha,N.MC){
                     ################################################################################
                     
                     # Compute the RKHS norm of the one-step estimator
-                    res$one_step_RKHSnorm_squared <-  as.numeric(comp_one_step_RKHSnorm_squared(alphaS1=alphaS1_val,alphaS2=alphaS2_val,betaS1=betaS1_val,betaS2=betaS2_val,W_S1=W_S1_val,W_S2=W_S2_val,K_S1=kernelMatrixS1_val,K_S2=kernelMatrixS2_val,kernelMatrix=kernelMatrix_val))
+                    output_list <- comp_one_step_RKHSnorm_squared(alphaS1=alphaS1_val,alphaS2=alphaS2_val,betaS1=betaS1_val,betaS2=betaS2_val,W_S1=W_S1_val,W_S2=W_S2_val,K_S1=kernelMatrixS1_val,K_S2=kernelMatrixS2_val,kernelMatrix=kernelMatrix_val)
                     
-                    res$n_times_one_step_RKHSnorm_squared <- n * res$one_step_RKHSnorm_squared
+                    one_step_RKHSnorm_squared0 <-  as.numeric(output_list$one_step_RKHSnorm_squared)
+                    remainder0 <-  as.numeric(output_list$remainder)
                     
                     ################################################################################
                     ##### Compute the threshold using bootstrap
                     ################################################################################
                     
                     # Compute the threshold estimate using bootstrap
-                    res$zeta_hat <- as.numeric(comp_zeta_hat(alphaS1=alphaS1_val,alphaS2=alphaS2_val,betaS1=betaS1_val,betaS2=betaS2_val,W_S1=W_S1_val,W_S2=W_S2_val,K_S1=kernelMatrixS1_val,K_S2=kernelMatrixS2_val,kernelMatrix=kernelMatrix_val,n_boot=n_boot,alpha=alpha))
+                    zeta_hat0 <- as.numeric(comp_zeta_hat(alphaS1=alphaS1_val,alphaS2=alphaS2_val,betaS1=betaS1_val,betaS2=betaS2_val,W_S1=W_S1_val,W_S2=W_S2_val,K_S1=kernelMatrixS1_val,K_S2=kernelMatrixS2_val,kernelMatrix=kernelMatrix_val,n_boot=n_boot,alpha=alpha))
+                    
+                    res[i,] <-c(one_step_RKHSnorm_squared0,zeta_hat0,remainder0)
+                    #print(res)
                     
                     end_time <- Sys.time()
                     cat(end_time - start_time, n,i,"\n")
                     
-                    res
-                    
-                  }
+  }
+  
+  return(res)
   
 }
+
+
+compute_kernel_MC = function(W,S1,S2,n,sim.num,bandwidth){
+  
+  # Simulate the data from the chosen simulation scenario
+  Qbar = sim.funs[[sim.num]][[1]]
+  sim.data = sim.funs[[sim.num]][[2]]
+  
+  S1_dt <- W[names(W) %in% S1]
+  S2_dt <- W[names(W) %in% S2]
+  
+  # Simulate independent set of covariates
+  dt_ind_1 <- sim.data(n)
+  W_ind_1 <- dt_ind_1$W
+  
+  dt_ind_2 <- sim.data(n)
+  W_ind_2 <- dt_ind_2$W
+  
+  cond_matrix_S1_ind_1 <- cbind(W[names(W) %in% S1], W_ind_1[!(names(W_ind_1) %in% S1)])
+  cond_matrix_S1_ind_2 <- cbind(W[names(W) %in% S1], W_ind_2[!(names(W_ind_2) %in% S1)])
+  
+  cond_matrix_S2_ind_1 <- cbind(W[names(W) %in% S2], W_ind_1[!(names(W_ind_1) %in% S2)])
+  cond_matrix_S2_ind_2 <- cbind(W[names(W) %in% S2], W_ind_2[!(names(W_ind_2) %in% S2)])
+  
+  M_S1 <- rbind(W,cond_matrix_S1_ind_1,cond_matrix_S1_ind_2)
+  M_S2 <- rbind(W,cond_matrix_S2_ind_1,cond_matrix_S2_ind_2)
+  
+  kernelMatrixS1 <- KRLS::gausskernel(M_S1,sigma=bandwidth)
+  kernelMatrixS2 <- KRLS::gausskernel(M_S2,sigma=bandwidth)
+  
+  kernel_S1_1 <- kernelMatrixS1[1:n,(n+1):(2*n)]
+  kernel_S1_2 <- kernelMatrixS1[1:n,(2*n+1):(3*n)]
+  kernel_S1_3 <- kernelMatrixS1[(n+1):(2*n),(2*n+1):(3*n)]
+  
+  kernel_S2_1 <- kernelMatrixS2[1:n,(n+1):(2*n)]
+  kernel_S2_2 <- kernelMatrixS2[1:n,(2*n+1):(3*n)]
+  kernel_S2_3 <- kernelMatrixS2[(n+1):(2*n),(2*n+1):(3*n)]
+  
+  mylist <- list(kernel_S1_1=kernel_S1_1,kernel_S1_2=kernel_S1_2,kernel_S1_3=kernel_S1_3,kernel_S2_1=kernel_S2_1,kernel_S2_2=kernel_S2_2,kernel_S2_3=kernel_S2_3)
+  return(mylist)
+  
+}
+
