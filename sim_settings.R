@@ -59,7 +59,7 @@ sim.data.s2 = function(n){sim.data.s(n,Qbar.s2,noise.s)}
 ######################################################################
 # Simulation 3 - not equal in distribution (or probability)
 
-Qbar.s3 = function(a,w){(w$W1^2 + w$W2 - 2*w$W3*w$W4 + 4*(a*w$W1))/5}
+Qbar.s3 = function(a,w){(w$W1^2 + w$W2 - 2*w$W3*w$W4 + 4*(a*w$W1))}
 #Qbar.s3 = function(a,w){(w$W1^2 + w$W2 - 2*w$W3*w$W4 + 4*(a*w$W3))/5}
 sim.data.s3 = function(n){sim.data.s(n,Qbar.s3,noise.s)}
 
@@ -67,6 +67,7 @@ sim.data.s3 = function(n){sim.data.s(n,Qbar.s3,noise.s)}
 # Simulation 4 - No reliance on W1
 
 Qbar.s4 = function(a,w){(5*w$W2)/5}
+#Qbar.s4 = function(a,w){(5*w$W2+a*w$W4)/5}
 sim.data.s4 = function(n){sim.data.s(n,Qbar.s4,noise.s)}
 
 ######################################################################
