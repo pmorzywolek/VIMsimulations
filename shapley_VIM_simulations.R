@@ -1,14 +1,19 @@
 
 # load the packages
+library(hal9001)
 library(KRLS)
 library(KRLS2)
 library(ranger)
+library(copula)
 library(rlearner)
+library(doParallel)
 library(SuperLearner)
 library(gtools)
 
-source('./VIM/sim_settings.R')
-source('./VIM/functions_test2.R')
+source('./sim_data.R')
+source('./sim_settings.R')
+source('./functions.R')
+#source('./functions_test2.R')
 
 ################################################################################
 ##### Inputs
@@ -16,23 +21,29 @@ source('./VIM/functions_test2.R')
 
 start_time <- Sys.time()
 
-# Choose the simulation scenarios (Number from 1 to 8)
-sim.num <- 4
-
 # Number of simulations to compute the probability of rejection
-n.sims <- 5
+n.sims <- 1
 
 # Sample size
-n <- 125
+n <- 120
+
+# Level of correlation between covariates
+sigma <- 0 # sigma = 0, 0.4, 0.8
+
+# Variable importance
+beta <- 0 # beta = 0, 1, 5
+
+alternative.type = "smooth" # "smooth" or "rough"alternative
 
 # Define set of variables S
-S <- c("W1", "W2", "W3", "W4", "W5")
+S <- c("W1", "W2", "W3")
+W.dim <- length(S)
 
 # Choose a variable (for which Shapley value will be computed)
 var.index <- "W1"
 
 # Set the number of Monte Carlo simulations to approximate the Shapley value
-N.MC <- 120
+N.MC <- factorial(W.dim)
 
 # Set the level of the test
 alpha <- 0.05
@@ -41,7 +52,7 @@ alpha <- 0.05
 n.boot <- 1000
 
 # Run the test
-res <- test_Shapley_HPC(S=S,var.index=var.index,n=n,n.sims=n.sims,sim.num=sim.num,n.boot=n.boot,alpha=alpha,N.MC=N.MC)
+res <- test_Shapley_HPC_crossfit_pm(S,var.index,W.dim,n,n.sims,n.boot,alpha,N.MC,sigma,beta,alternative.type)
 
 CI_low <- res$one_step_RKHSnorm_squared - res$zeta_hat/n
 CI_up <- res$one_step_RKHSnorm_squared + res$zeta_hat/n

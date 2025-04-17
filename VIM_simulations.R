@@ -8,9 +8,10 @@ library(copula)
 library(rlearner)
 library(doParallel)
 
-source('./VIM/sim_data.R')
-source('./VIM/sim_settings.R')
-source('./VIM/functions_test2.R')
+source('./sim_data.R')
+source('./sim_settings.R')
+#source('./functions_test2.R')
+source('./functions.R')
 
 ################################################################################
 ##### Input
@@ -19,7 +20,7 @@ source('./VIM/functions_test2.R')
 start_time <- Sys.time()
 
 # Number of simulations to compute the probability of rejection
-n.sims <- 100
+n.sims <- 20
 
 # Sample size
 n <- 120
