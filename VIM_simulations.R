@@ -27,7 +27,7 @@ n <- 120
 W.dim <- 3
 
 # Level of correlation between covariates
-sigma <- 0 #sigma = 0, 0.4, 0.8
+sigma <- 0 # sigma = 0, 0.4, 0.8
 
 # Variable importance
 beta <- 0 # beta = 0, 1, 5

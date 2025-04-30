@@ -13,5 +13,5 @@
 
 ml fhR 
 
-R CMD BATCH --no-save  VIM_simulations_HPC.R Rout/test${SLURM_ARRAY_TASK_ID}.Rout
+R CMD BATCH --no-save  VIM_simulations_main_HPC.R Rout/test${SLURM_ARRAY_TASK_ID}.Rout
 
