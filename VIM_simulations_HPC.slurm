@@ -1,7 +1,7 @@
 #!/bin/bash
 
 
-#SBATCH --array=[1-20]
+#SBATCH --array=[1-25]
 #SBATCH --nodes=1
 #SBATCH --output=Rout/par-%J.out
 #SBATCH --error=Rout/par-%J.err
@@ -9,7 +9,7 @@
 
 ## turn on e-mail notification
 #SBATCH --mail-type=ALL
-#SBATCH --mail-user=pmorzywo@uw.edu
+#SBATCH --mail-user=pmorzywo@fredhutch.org
 
 ml fhR 
 
