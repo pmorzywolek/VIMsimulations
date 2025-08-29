@@ -42,7 +42,7 @@ n_sims_list <- rep(n_sims_single_job,n_jobs)
 n_sims <- n_sims_list[this_time]
 
 # Type of the local alternative ("smooth" or "rough")
-alternative_type = "smooth" 
+alternative_type = "rough" 
 
 # Variable importance measure ("LOCO" or "Shapley")
 VIM_method = "Shapley" 
@@ -50,21 +50,26 @@ VIM_method = "Shapley"
 # Learner for nuisance parameter estimation ("HAL" or "SL" or "ranger")
 nuisance_learner = "ranger" 
 
-# Simulation scenario ("regular" or "reduced")
-sim_scenario = "reduced"
+# Simulation scenario ("regular" or "reduced" or "HD")
+sim_scenario = "HD10"
 
 # Define set of variables S
 if (sim_scenario == "reduced"){
   W_dim <- 3
-  } else {
+  } else if (sim_scenario == "regular") {
     W_dim <- 5
-    }
+  } else if (sim_scenario == "HD10") {
+    W_dim <- 10
+  } else if (sim_scenario == "HD") {
+    W_dim <- 20
+  }
 
 # Choose a variable (for which Shapley value will be computed)
 test_variable <- "W1"
 
 # Set the number of Monte Carlo simulations to approximate the Shapley value
-n_MC <- factorial(W_dim)
+#n_MC <- factorial(W_dim)
+n_MC <- 40
 
 # Set the level of the test
 alpha <- 0.05
@@ -73,12 +78,12 @@ alpha <- 0.05
 n_boot <- 5000
 
 #S_list <- list(c("W1"),c("W1","W2"),c("W1","W2","W3"),c("W1","W2","W3","W4"),c("W1","W2","W3","W4","W5"))
-S_list <- list(c("W1","W2","W3"))
+S_list <- list(c("W1","W2","W3","W4","W5","W6","W7","W8","W9","W10"))
 
 for (i in 1:length(S_list)){
-  for (n in c(250, 500, 1000, 2000)){
+  for (n in c(2000, 1000, 500, 250)){
     for (sigma in c(0, 0.4, 0.8)){
-      for (beta in c(0, 1, 5)){
+      for (beta in c(1, 5)){
         
         # Run the test
         res <- importance_test_new(S=S_list[[i]], test_variable=test_variable,
@@ -90,7 +95,7 @@ for (i in 1:length(S_list)){
                                    sim_scenario=sim_scenario)
 
         # Save the out file for the simulation run
-        saveRDS(res, paste0("results/Shapley_VIM_sim_output_n", n, "_sigma", sigma, "_beta", beta, "_", alternative_type, "_nsims", n_sims, "_nboot", n_boot,"_ranger_",length(S_list[[i]]),"_", sim_scenario,"_0",this_time,".rds"))
+        saveRDS(res, paste0("results/Shapley_VIM_sim_output_n", n, "_sigma", sigma, "_beta", beta, "_", alternative_type, "_nsims", n_sims, "_nboot", n_boot,"_", nuisance_learner,"_",length(S_list[[i]]),"_", sim_scenario,"_updated_new0",this_time,".rds"))
         
       }
     }

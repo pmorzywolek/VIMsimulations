@@ -329,7 +329,8 @@ importance_test_new = function(S,test_variable,W_dim,n,n_sims,n_boot,alpha,n_MC,
         
         K_S1 <- kernelMatrixS1
         #W_S1 <- chol2inv(chol((K_S1 + lambda_S1 * diag(rep(1,n)))))
-        W_S1 <- chol2inv(chol((K_S1 + sqrt(log(n)/n) * lambda_S1 * diag(rep(1,n)))))
+        #W_S1 <- chol2inv(chol((K_S1 + sqrt(log(n)/n) * lambda_S1 * diag(rep(1,n)))))
+        W_S1 <- chol2inv(chol((K_S1 + (log(n))^2/sqrt(n) * lambda_S1 * diag(rep(1,n)))))
         
         
       } else {
@@ -348,7 +349,8 @@ importance_test_new = function(S,test_variable,W_dim,n,n_sims,n_boot,alpha,n_MC,
         
         K_S2 <- kernelMatrixS2
         #W_S2 <- chol2inv(chol((K_S2 + lambda_S2 * diag(rep(1,n)))))
-        W_S2 <- chol2inv(chol((K_S2 + sqrt(log(n)/n) * lambda_S2 * diag(rep(1,n)))))
+        #W_S2 <- chol2inv(chol((K_S2 + sqrt(log(n)/n) * lambda_S2 * diag(rep(1,n)))))
+        W_S2 <- chol2inv(chol((K_S2 + (log(n))^2/sqrt(n) * lambda_S2 * diag(rep(1,n)))))
         
       } else {
         
@@ -380,7 +382,8 @@ importance_test_new = function(S,test_variable,W_dim,n,n_sims,n_boot,alpha,n_MC,
       lambda_tau <- 1
       
       #M <-  chol2inv(chol((kernelMatrix + lambda_tau * diag(rep(1,n)))))
-      M <-  chol2inv(chol((kernelMatrix + sqrt(log(n)/n) * lambda_tau * diag(rep(1,n)))))
+      #M <-  chol2inv(chol((kernelMatrix + sqrt(log(n)/n) * lambda_tau * diag(rep(1,n)))))
+      M <-  chol2inv(chol((kernelMatrix + (log(n))^2/sqrt(n) * lambda_tau * diag(rep(1,n)))))
       
       tau_n <- kernelMatrix %*% M %*% psi
       
@@ -446,6 +449,413 @@ importance_test_new = function(S,test_variable,W_dim,n,n_sims,n_boot,alpha,n_MC,
                                                      n_boot=n_boot, alpha=alpha,
                                                      VIM_method=VIM_method,
                                                      W_dim=W_dim, n_MC=n_MC))
+      
+    } else if (VIM_method=="Shapley"){
+      
+      ### Shapley -> Work in progress
+      
+      # Simulate the permutations
+      my_list <- sample_permutations(S=S,n_MC=n_MC,test_variable=test_variable)
+      
+      S1_list <- my_list$S1_list; print(S1_list)
+      S2_list <- my_list$S2_list; print(S2_list)
+      
+      alphaS1_list <- c()
+      alphaS2_list <- c()
+      
+      betaS1_list <- c()
+      betaS2_list <- c()
+      
+      K_S1_list <- c()
+      K_S2_list <- c()
+      
+      W_S1_list <- c()
+      W_S2_list <- c()
+      
+      for (j in 1:n_MC){
+        
+        print(j)
+        
+        S1 <- S1_list[[j]]; print(S1)
+        S2 <- S2_list[[j]]; print(S2)
+        
+        S1_setA <- W_setA[names(W_setA) %in% S1]
+        S2_setA <- W_setA[names(W_setA) %in% S2]
+        S1_setB <- W_setB[names(W_setB) %in% S1]
+        S2_setB <- W_setB[names(W_setB) %in% S2]
+        
+        S1_vars <- rbind(S1_setA, S1_setB)
+        S2_vars <- rbind(S2_setA, S2_setB)
+        
+        # Compute the Gram matrix for K_S1, K_S2 and K
+        kernelMatrix <- KRLS::gausskernel(W,sigma=bandwidth)
+        kernelMatrixS1 <- KRLS::gausskernel(S1_vars,sigma=bandwidth)
+        if(!identical(S2,NULL)){
+          kernelMatrixS2 <- KRLS::gausskernel(S2_vars,sigma=bandwidth)
+        } else {
+          kernelMatrixS2 <- matrix(1,n,n)
+        }
+        
+        ################################################################################
+        ##### Compute nuisance parameters and pseudooutcome
+        ################################################################################
+        
+        nuisance_parameters_setA <- comp_nuisance_params(Y=Y_setB,A=A_setB,W=W_setB,newW=W_setA,S1=S1,S2=S2,nuisance_learner=nuisance_learner)
+        nuisance_parameters_setB <- comp_nuisance_params(Y=Y_setA,A=A_setA,W=W_setA,newW=W_setB,S1=S1,S2=S2,nuisance_learner=nuisance_learner)
+        
+        gn_setA <- nuisance_parameters_setA$gn
+        Q1n_setA <- nuisance_parameters_setA$Q1n
+        Q0n_setA <- nuisance_parameters_setA$Q0n
+        
+        gn_setB <- nuisance_parameters_setB$gn
+        Q1n_setB <- nuisance_parameters_setB$Q1n
+        Q0n_setB <- nuisance_parameters_setB$Q0n
+        
+        gn <- c(gn_setA, gn_setB)
+        Q1n <- c(Q1n_setA, Q1n_setB)
+        Q0n <- c(Q0n_setA, Q0n_setB)
+        
+        ### CATE pseudooutcome
+        psi <- A/gn * (Y - Q1n) - (1-A)/(1-gn) * (Y - Q0n) + Q1n - Q0n
+        
+        ################################################################################
+        # Compute kappa
+        ################################################################################
+        
+        # Construct the outcomes for the kernel ridge regression
+        KRR_outcome_S1 <- kernelMatrixS1 %*% rep(1/n,n)
+        KRR_outcome_S2 <- kernelMatrixS2 %*% rep(1/n,n)
+        
+        # Compute kernel ridge regression unless S1 is full vector of covariates (in this case the estimator simplifies and no need to perform KRR)
+        if(!setequal(S1,names(W))){
+          
+          #klrs_S1 <- cv_klrs(x = S1_vars, y = KRR_outcome_S1, k_folds = 5, weights=rep(1,length(KRR_outcome_S1)), b=bandwidth, lambda_range = 10^(seq(0, 2, 0.5)))
+          #lambda_S1 <- klrs_S1$lambda; print(lambda_S1)
+          lambda_S1 <- 1
+          
+          K_S1 <- kernelMatrixS1
+          #W_S1 <- chol2inv(chol((K_S1 + sqrt(log(n)/n) * lambda_S1 * diag(rep(1,n)))))
+          W_S1 <- chol2inv(chol((K_S1 + (log(n))^2/sqrt(n) * lambda_S1 * diag(rep(1,n)))))
+          
+        } else {
+          
+          K_S1 <- diag(rep(1,n))
+          W_S1 <- diag(rep(1,n))
+          
+        }
+        
+        # Compute kernel ridge regression unless S2 is empty vector of covariates (in this case the estimator simplifies and no need to perform KRR)
+        if(!identical(S2,NULL)){
+          
+          #klrs_S2 <- cv_klrs(x = S2_vars, y = KRR_outcome_S2, k_folds = 5, weights=rep(1,length(KRR_outcome_S2)), b=bandwidth, lambda_range = 10^(seq(0, 2, 0.5)))
+          #lambda_S2 <- klrs_S2$lambda; print(lambda_S2)
+          lambda_S2 <- 1
+          
+          K_S2 <- kernelMatrixS2
+          #W_S2 <- chol2inv(chol((K_S2 + sqrt(log(n)/n) * lambda_S2 * diag(rep(1,n)))))
+          W_S2 <- chol2inv(chol((K_S2 + (log(n))^2/sqrt(n) * lambda_S2 * diag(rep(1,n)))))
+          
+        } else {
+          
+          K_S2 <- kernelMatrixS2
+          W_S2 <- diag(rep(1,n))/n
+          
+        }
+        
+        ################################################################################
+        ##### Compute CATE nuisance parameter (\nu_n) 
+        ################################################################################
+        
+        #klrs_psi <- cv_klrs(x = W, y = psi, k_folds = 5, weights= rep(1,length(psi)), b=bandwidth, lambda_range = 10^(seq(0, 3, 0.5)))
+        #lambda_tau <- klrs_psi$lambda
+        lambda_tau <- 1
+        #M <-  chol2inv(chol((kernelMatrix + sqrt(log(n)/n) * lambda_tau * diag(rep(1,n)))))
+        M <-  chol2inv(chol((kernelMatrix + (log(n))^2/sqrt(n) * lambda_tau * diag(rep(1,n)))))
+        
+        tau_n <- kernelMatrix %*% M %*% psi
+        Q0n_new <- Q0n
+        Q1n_new <- Q0n + tau_n
+        
+        ### CATE pseudooutcome
+        psi_new <- A/gn * (Y - Q1n_new) - (1-A)/(1-gn) * (Y - Q0n_new) + Q1n_new - Q0n_new
+        
+        nuS1 <- K_S1 %*% W_S1 %*% kernelMatrix %*% M %*% psi_new
+        
+        # Compute kernel ridge regression unless S2 is empty vector of covariates (in this case the estimator simplifies and no need to perform KRR)
+        if(!identical(S2,NULL)){
+          nuS2 <- K_S2 %*% W_S2 %*% kernelMatrix %*% M %*% psi_new
+        } else {
+          nuS2 <- rep(mean(psi_new), length(psi_new))
+        }
+        
+        ################################################################################
+        ##### Compute the the MSE for nuisance parameters
+        ################################################################################
+        
+        mse0_gn <- mean((gn-pi_0)^2)
+        mse0_Q0n <- mean((Q0n-Q0_0)^2)
+        mse0_Q1n <- mean((Q1n-Q1_0)^2)
+        mse0_tau <- mean((tau_n-tau_0)^2)
+        
+        ### Compute betas
+        betaS1 <- psi_new - nuS1
+        betaS2 <- psi_new - nuS2
+        
+        ### Compute alphas
+        alphaS1 <- nuS1
+        alphaS2 <- nuS2
+        
+        alphaS1_list[[j]] <- alphaS1
+        alphaS2_list[[j]] <- alphaS2
+      
+        betaS1_list[[j]] <- betaS1
+        betaS2_list[[j]] <- betaS2
+      
+        K_S1_list[[j]] <- K_S1
+        K_S2_list[[j]] <- K_S2
+      
+        W_S1_list[[j]] <- W_S1
+        W_S2_list[[j]] <- W_S2
+      
+    }
+    
+    ################################################################################
+    ##### Compute the squared RKHS norm of the one-step estimator
+    ################################################################################
+    
+    # Compute the RKHS norm of the one-step estimator
+    one_step_RKHSnorm_squared0 <- as.numeric(comp_one_step_RKHSnorm_squared_new(alphaS1=alphaS1_list, alphaS2=alphaS2_list,
+                                                                                betaS1=betaS1_list, betaS2=betaS2_list,
+                                                                                W_S1=W_S1_list, W_S2=W_S2_list,
+                                                                                K_S1=K_S1_list, K_S2=K_S2_list,
+                                                                                kernelMatrix=kernelMatrix,
+                                                                                VIM_method=VIM_method,
+                                                                                W_dim=W_dim, n_MC=n_MC))
+    
+    ################################################################################
+    ##### Compute the threshold using bootstrap
+    ################################################################################
+    
+    # Compute the threshold estimate using bootstrap
+    zeta_hat0 <- as.numeric(comp_zeta_hat_fast_new(alphaS1=alphaS1_list, alphaS2=alphaS2_list,
+                                                   betaS1=betaS1_list, betaS2=betaS2_list,
+                                                   W_S1=W_S1_list, W_S2=W_S2_list,
+                                                   K_S1=K_S1_list, K_S2=K_S2_list,
+                                                   kernelMatrix=kernelMatrix,
+                                                   n_boot=n_boot, alpha=alpha,
+                                                   VIM_method=VIM_method,
+                                                   W_dim=W_dim, n_MC=n_MC))
+      
+    }
+    
+    res0 <- c(one_step_RKHSnorm_squared0, zeta_hat0, mse0_gn, mse0_Q0n, mse0_Q1n, mse0_tau)
+    
+    res[i,] <- res0
+    
+    end_time <- Sys.time()
+    cat(end_time - start_time, n,i,"\n")
+    
+  }
+  
+  return(res)
+  
+}
+
+
+# Function to compute the test of zero-importance
+importance_test_oracle = function(S,test_variable,W_dim,n,n_sims,n_boot,alpha,n_MC,sigma,beta,alternative_type,VIM_method,nuisance_learner,sim_scenario){
+  
+  # The function allows for running the simulations for different sample sizes through "array" in slurm
+  # Data frame for the output
+  res <- data.frame(matrix(nrow=1,ncol=6))
+  colnames(res) <- c("one_step_RKHSnorm_squared","zeta_hat","mse_gn","mse_Q0n","mse_Q1n","mse_tau")
+  
+  for(i in 1:n_sims){
+    
+    ################################################################################
+    ##### Simulate the data
+    ################################################################################
+    
+    start_time <- Sys.time()
+    
+    res0 <- numeric(6)
+    
+    # Simulate dataset A
+    dt_setA <- sim.data.pm(n=n/2, sigma=sigma, beta=beta, alternative_type=alternative_type, sim_scenario=sim_scenario)
+    W_setA <- dt_setA$W
+    A_setA <- dt_setA$A
+    Y_setA <- dt_setA$Y
+    tau_setA <- dt_setA$tau
+    
+    # Simulate dataset B
+    dt_setB <- sim.data.pm(n=n/2, sigma=sigma, beta=beta, alternative_type=alternative_type, sim_scenario=sim_scenario)
+    W_setB <- dt_setB$W
+    A_setB <- dt_setB$A
+    Y_setB <- dt_setB$Y
+    tau_setB <- dt_setB$tau
+    
+    # Combine datasets
+    W <- rbind(W_setA, W_setB)
+    A <- c(A_setA, A_setB)
+    Y <- c(Y_setA, Y_setB)
+    
+    # Oracle nuisance parameters
+    tau_0 <- c(tau_setA, tau_setB)
+    pi_0 <- exp(-0.4*W$W1+0.1*W$W1*W$W2)/(1+exp(-0.4*W$W1+0.1*W$W1*W$W2))
+    Q1_0 <- W$W1*W$W2+2*W$W2^2-W$W1 + tau_0
+    Q0_0 <- W$W1*W$W2+2*W$W2^2-W$W1
+    
+    # Choose the sigma for the kernel based on the "median heuristic"
+    bandwidth <- median(dist(W)^2)/2
+    
+    if (VIM_method=="LOCO"){
+      
+      S1 <- S
+      if (length(S1)>1){
+        S2 <- S1[!S1==test_variable]
+      } else {
+        S2 <- NULL
+      }
+      
+      S1_setA <- W_setA[names(W_setA) %in% S1]
+      S2_setA <- W_setA[names(W_setA) %in% S2]
+      S1_setB <- W_setB[names(W_setB) %in% S1]
+      S2_setB <- W_setB[names(W_setB) %in% S2]
+      
+      S1_vars <- rbind(S1_setA, S1_setB)
+      S2_vars <- rbind(S2_setA, S2_setB)
+      
+      # Compute the Gram matrix for K_S1, K_S2 and K
+      kernelMatrix <- KRLS::gausskernel(W,sigma=bandwidth)
+      kernelMatrixS1 <- KRLS::gausskernel(S1_vars,sigma=bandwidth)
+      if(!identical(S2,NULL)){
+        kernelMatrixS2 <- KRLS::gausskernel(S2_vars,sigma=bandwidth)
+      } else {
+        kernelMatrixS2 <- matrix(1,n,n)
+      }
+      
+      ################################################################################
+      ##### Compute nuisance parameters and pseudooutcome
+      ################################################################################
+      
+      # nuisance_parameters_setA <- comp_nuisance_params(Y=Y_setB,A=A_setB,W=W_setB,newW=W_setA,S1=S1,S2=S2,nuisance_learner=nuisance_learner)
+      # nuisance_parameters_setB <- comp_nuisance_params(Y=Y_setA,A=A_setA,W=W_setA,newW=W_setB,S1=S1,S2=S2,nuisance_learner=nuisance_learner)
+      # 
+      # gn_setA <- nuisance_parameters_setA$gn
+      # Q1n_setA <- nuisance_parameters_setA$Q1n
+      # Q0n_setA <- nuisance_parameters_setA$Q0n
+      # 
+      # gn_setB <- nuisance_parameters_setB$gn
+      # Q1n_setB <- nuisance_parameters_setB$Q1n
+      # Q0n_setB <- nuisance_parameters_setB$Q0n
+      
+      gn <- pi_0
+      Q1n <- Q1_0
+      Q0n <- Q0_0
+      
+      ### CATE pseudooutcome
+      psi <- A/gn * (Y - Q1n) - (1-A)/(1-gn) * (Y - Q0n) + Q1n - Q0n
+      
+      ################################################################################
+      # Compute kappa
+      ################################################################################
+      
+      # Construct the outcomes for the kernel ridge regression
+      KRR_outcome_S1 <- kernelMatrixS1 %*% rep(1/n,n)
+      KRR_outcome_S2 <- kernelMatrixS2 %*% rep(1/n,n)
+      
+      # Compute kernel ridge regression unless S1 is full vector of covariates (in this case the estimator simplifies and no need to perform KRR)
+      if(!setequal(S1,names(W))){
+        
+        lambda_S1 <- 1
+        K_S1 <- kernelMatrixS1
+        W_S1 <- chol2inv(chol((K_S1 + sqrt(log(n)/n) * lambda_S1 * diag(rep(1,n)))))
+        
+      } else {
+        
+        K_S1 <- diag(rep(1,n))
+        W_S1 <- diag(rep(1,n))
+        
+      }
+      
+      # Compute kernel ridge regression unless S2 is empty vector of covariates (in this case the estimator simplifies and no need to perform KRR)
+      if(!identical(S2,NULL)){
+        
+        lambda_S2 <- 1
+        K_S2 <- kernelMatrixS2
+        W_S2 <- chol2inv(chol((K_S2 + sqrt(log(n)/n) * lambda_S2 * diag(rep(1,n)))))
+        
+      } else {
+        
+        K_S2 <- kernelMatrixS2
+        W_S2 <- diag(rep(1,n))/n
+        
+      }
+      
+      ################################################################################
+      ##### Compute CATE nuisance parameter (\nu_n) (new)
+      ################################################################################
+      
+      lambda_tau <- 1
+      M <-  chol2inv(chol((kernelMatrix + sqrt(log(n)/n) * lambda_tau * diag(rep(1,n)))))
+      
+      tau_n <- tau_0
+      
+      Q0n_new <- Q0n
+      Q1n_new <- Q0n + tau_n
+      
+      ### CATE pseudooutcome
+      psi_new <- A/gn * (Y - Q1n_new) - (1-A)/(1-gn) * (Y - Q0n_new) + Q1n_new - Q0n_new
+      
+      nuS1 <- K_S1 %*% W_S1 %*% kernelMatrix %*% M %*% psi_new
+      
+      # Compute kernel ridge regression unless S2 is empty vector of covariates (in this case the estimator simplifies and no need to perform KRR)
+      if(!identical(S2,NULL)){
+        nuS2 <- K_S2 %*% W_S2 %*% kernelMatrix %*% M %*% psi_new
+      } else {
+        nuS2 <- rep(mean(psi_new), length(psi_new))
+      }
+      
+      ################################################################################
+      ##### Compute the the MSE for nuisance parameters
+      ################################################################################
+      
+      mse0_gn <- mean((gn-pi_0)^2)
+      mse0_Q0n <- mean((Q0n-Q0_0)^2)
+      mse0_Q1n <- mean((Q1n-Q1_0)^2)
+      mse0_tau <- mean((tau_n-tau_0)^2)
+      
+      ################################################################################
+      ##### Compute alphas and betas
+      ################################################################################
+      
+      ### Compute betas
+      betaS1 <- psi_new - nuS1
+      betaS2 <- psi_new - nuS2
+      
+      ### Compute alphas
+      alphaS1 <- nuS1
+      alphaS2 <- nuS2
+      
+      ################################################################################
+      ##### Compute the squared RKHS norm of the one-step estimator
+      ################################################################################
+      
+      # Compute the RKHS norm of the one-step estimator
+      one_step_RKHSnorm_squared0 <- as.numeric(comp_one_step_RKHSnorm_squared_new(alphaS1=alphaS1, alphaS2=alphaS2,
+                                                                                  betaS1=betaS1, betaS2=betaS2,
+                                                                                  W_S1=W_S1, W_S2=W_S2, 
+                                                                                  K_S1=K_S1, K_S2=K_S2,
+                                                                                  kernelMatrix=kernelMatrix,
+                                                                                  VIM_method=VIM_method, 
+                                                                                  W_dim=W_dim, n_MC=n_MC))
+      
+      ################################################################################
+      ##### Compute the threshold using bootstrap
+      ################################################################################
+      
+      # Compute the threshold estimate using bootstrap
+      zeta_hat0 <- 0
       
     } else if (VIM_method=="Shapley"){
       
@@ -601,44 +1011,44 @@ importance_test_new = function(S,test_variable,W_dim,n,n_sims,n_boot,alpha,n_MC,
         
         alphaS1_list[[j]] <- alphaS1
         alphaS2_list[[j]] <- alphaS2
-      
+        
         betaS1_list[[j]] <- betaS1
         betaS2_list[[j]] <- betaS2
-      
+        
         K_S1_list[[j]] <- K_S1
         K_S2_list[[j]] <- K_S2
-      
+        
         W_S1_list[[j]] <- W_S1
         W_S2_list[[j]] <- W_S2
+        
+      }
       
-    }
-    
-    ################################################################################
-    ##### Compute the squared RKHS norm of the one-step estimator
-    ################################################################################
-    
-    # Compute the RKHS norm of the one-step estimator
-    one_step_RKHSnorm_squared0 <- as.numeric(comp_one_step_RKHSnorm_squared_new(alphaS1=alphaS1_list, alphaS2=alphaS2_list,
-                                                                                betaS1=betaS1_list, betaS2=betaS2_list,
-                                                                                W_S1=W_S1_list, W_S2=W_S2_list,
-                                                                                K_S1=K_S1_list, K_S2=K_S2_list,
-                                                                                kernelMatrix=kernelMatrix,
-                                                                                VIM_method=VIM_method,
-                                                                                W_dim=W_dim, n_MC=n_MC))
-    
-    ################################################################################
-    ##### Compute the threshold using bootstrap
-    ################################################################################
-    
-    # Compute the threshold estimate using bootstrap
-    zeta_hat0 <- as.numeric(comp_zeta_hat_fast_new(alphaS1=alphaS1_list, alphaS2=alphaS2_list,
-                                                   betaS1=betaS1_list, betaS2=betaS2_list,
-                                                   W_S1=W_S1_list, W_S2=W_S2_list,
-                                                   K_S1=K_S1_list, K_S2=K_S2_list,
-                                                   kernelMatrix=kernelMatrix,
-                                                   n_boot=n_boot, alpha=alpha,
-                                                   VIM_method=VIM_method,
-                                                   W_dim=W_dim, n_MC=n_MC))
+      ################################################################################
+      ##### Compute the squared RKHS norm of the one-step estimator
+      ################################################################################
+      
+      # Compute the RKHS norm of the one-step estimator
+      one_step_RKHSnorm_squared0 <- as.numeric(comp_one_step_RKHSnorm_squared_new(alphaS1=alphaS1_list, alphaS2=alphaS2_list,
+                                                                                  betaS1=betaS1_list, betaS2=betaS2_list,
+                                                                                  W_S1=W_S1_list, W_S2=W_S2_list,
+                                                                                  K_S1=K_S1_list, K_S2=K_S2_list,
+                                                                                  kernelMatrix=kernelMatrix,
+                                                                                  VIM_method=VIM_method,
+                                                                                  W_dim=W_dim, n_MC=n_MC))
+      
+      ################################################################################
+      ##### Compute the threshold using bootstrap
+      ################################################################################
+      
+      # Compute the threshold estimate using bootstrap
+      zeta_hat0 <- as.numeric(comp_zeta_hat_fast_new(alphaS1=alphaS1_list, alphaS2=alphaS2_list,
+                                                     betaS1=betaS1_list, betaS2=betaS2_list,
+                                                     W_S1=W_S1_list, W_S2=W_S2_list,
+                                                     K_S1=K_S1_list, K_S2=K_S2_list,
+                                                     kernelMatrix=kernelMatrix,
+                                                     n_boot=n_boot, alpha=alpha,
+                                                     VIM_method=VIM_method,
+                                                     W_dim=W_dim, n_MC=n_MC))
       
     }
     
@@ -655,6 +1065,314 @@ importance_test_new = function(S,test_variable,W_dim,n,n_sims,n_boot,alpha,n_MC,
   
 }
 
+
+
+# Function to compute the test of zero-importance
+importance_test_oracle2 = function(S,test_variable,W_dim,n,n_sims,n_boot,alpha,n_MC,sigma,beta,alternative_type,VIM_method,nuisance_learner,sim_scenario){
+  
+  # The function allows for running the simulations for different sample sizes through "array" in slurm
+  # Data frame for the output
+  res <- data.frame(matrix(nrow=1,ncol=6))
+  colnames(res) <- c("one_step_RKHSnorm_squared","zeta_hat","mse_gn","mse_Q0n","mse_Q1n","mse_tau")
+  
+  for(i in 1:n_sims){
+    
+    ################################################################################
+    ##### Simulate the data
+    ################################################################################
+    
+    start_time <- Sys.time()
+    
+    res0 <- numeric(6)
+    
+    # Simulate dataset A
+    dt_setA <- sim.data.pm(n=n/2, sigma=sigma, beta=beta, alternative_type=alternative_type, sim_scenario=sim_scenario)
+    W_setA <- dt_setA$W
+    A_setA <- dt_setA$A
+    Y_setA <- dt_setA$Y
+    tau_setA <- dt_setA$tau
+    
+    # Simulate dataset B
+    dt_setB <- sim.data.pm(n=n/2, sigma=sigma, beta=beta, alternative_type=alternative_type, sim_scenario=sim_scenario)
+    W_setB <- dt_setB$W
+    A_setB <- dt_setB$A
+    Y_setB <- dt_setB$Y
+    tau_setB <- dt_setB$tau
+    
+    # Combine datasets
+    W <- rbind(W_setA, W_setB)
+    A <- c(A_setA, A_setB)
+    Y <- c(Y_setA, Y_setB)
+    
+    # Oracle nuisance parameters
+    tau_0 <- c(tau_setA, tau_setB)
+    pi_0 <- exp(-0.4*W$W1+0.1*W$W1*W$W2)/(1+exp(-0.4*W$W1+0.1*W$W1*W$W2))
+    Q1_0 <- W$W1*W$W2+2*W$W2^2-W$W1 + tau_0
+    Q0_0 <- W$W1*W$W2+2*W$W2^2-W$W1
+    
+    # Choose the sigma for the kernel based on the "median heuristic"
+    bandwidth <- median(dist(W)^2)/2
+    
+    if (VIM_method=="LOCO"){
+      
+      S1 <- S
+      if (length(S1)>1){
+        S2 <- S1[!S1==test_variable]
+      } else {
+        S2 <- NULL
+      }
+      
+      S1_setA <- W_setA[names(W_setA) %in% S1]
+      S2_setA <- W_setA[names(W_setA) %in% S2]
+      S1_setB <- W_setB[names(W_setB) %in% S1]
+      S2_setB <- W_setB[names(W_setB) %in% S2]
+      
+      S1_vars <- rbind(S1_setA, S1_setB)
+      S2_vars <- rbind(S2_setA, S2_setB)
+      
+      gn <- pi_0
+      Q1n <- Q1_0
+      Q0n <- Q0_0
+    
+      ### CATE pseudooutcome
+      psi <- A/gn * (Y - Q1n) - (1-A)/(1-gn) * (Y - Q0n) + Q1n - Q0n
+      
+      nuS1_model = ranger(y=tau_0,x=S1_vars)
+      nuS1 = predict(nuS1_model, S1_vars)$predict
+      
+      nuS2_model = ranger(y=tau_0,x=S2_vars)
+      nuS2 = predict(nuS2_model, S2_vars)$predict
+      
+      ################################################################################
+      ##### Compute the the MSE for nuisance parameters
+      ################################################################################
+      
+      mse0_gn <- mean((gn-pi_0)^2)
+      mse0_Q0n <- mean((Q0n-Q0_0)^2)
+      mse0_Q1n <- mean((Q1n-Q1_0)^2)
+      mse0_tau <- 0 #mean((tau_n-tau_0)^2)
+      
+      ################################################################################
+      ##### Compute the squared RKHS norm of the one-step estimator
+      ################################################################################
+      
+      # Compute the RKHS norm of the one-step estimator
+      one_step_RKHSnorm_squared0 <- mean(nuS1 - nuS2)
+      
+      ################################################################################
+      ##### Compute the threshold using bootstrap
+      ################################################################################
+      
+      # Compute the threshold estimate using bootstrap
+      zeta_hat0 <- 0
+      
+    } else if (VIM_method=="Shapley"){
+      
+      ### Shapley -> Work in progress
+      
+      # Simulate the permutations
+      my_list <- sample_permutations(S=S,n_MC=n_MC,test_variable=test_variable)
+      
+      S1_list <- my_list$S1_list; print(S1_list)
+      S2_list <- my_list$S2_list; print(S2_list)
+      
+      alphaS1_list <- c()
+      alphaS2_list <- c()
+      
+      betaS1_list <- c()
+      betaS2_list <- c()
+      
+      K_S1_list <- c()
+      K_S2_list <- c()
+      
+      W_S1_list <- c()
+      W_S2_list <- c()
+      
+      for (j in 1:n_MC){
+        
+        print(j)
+        
+        S1 <- S1_list[[j]]; print(S1)
+        S2 <- S2_list[[j]]; print(S2)
+        
+        S1_setA <- W_setA[names(W_setA) %in% S1]
+        S2_setA <- W_setA[names(W_setA) %in% S2]
+        S1_setB <- W_setB[names(W_setB) %in% S1]
+        S2_setB <- W_setB[names(W_setB) %in% S2]
+        
+        S1_vars <- rbind(S1_setA, S1_setB)
+        S2_vars <- rbind(S2_setA, S2_setB)
+        
+        # Compute the Gram matrix for K_S1, K_S2 and K
+        kernelMatrix <- KRLS::gausskernel(W,sigma=bandwidth)
+        kernelMatrixS1 <- KRLS::gausskernel(S1_vars,sigma=bandwidth)
+        if(!identical(S2,NULL)){
+          kernelMatrixS2 <- KRLS::gausskernel(S2_vars,sigma=bandwidth)
+        } else {
+          kernelMatrixS2 <- matrix(1,n,n)
+        }
+        
+        ################################################################################
+        ##### Compute nuisance parameters and pseudooutcome
+        ################################################################################
+        
+        nuisance_parameters_setA <- comp_nuisance_params(Y=Y_setB,A=A_setB,W=W_setB,newW=W_setA,S1=S1,S2=S2,nuisance_learner=nuisance_learner)
+        nuisance_parameters_setB <- comp_nuisance_params(Y=Y_setA,A=A_setA,W=W_setA,newW=W_setB,S1=S1,S2=S2,nuisance_learner=nuisance_learner)
+        
+        gn_setA <- nuisance_parameters_setA$gn
+        Q1n_setA <- nuisance_parameters_setA$Q1n
+        Q0n_setA <- nuisance_parameters_setA$Q0n
+        
+        gn_setB <- nuisance_parameters_setB$gn
+        Q1n_setB <- nuisance_parameters_setB$Q1n
+        Q0n_setB <- nuisance_parameters_setB$Q0n
+        
+        gn <- c(gn_setA, gn_setB)
+        Q1n <- c(Q1n_setA, Q1n_setB)
+        Q0n <- c(Q0n_setA, Q0n_setB)
+        
+        ### CATE pseudooutcome
+        psi <- A/gn * (Y - Q1n) - (1-A)/(1-gn) * (Y - Q0n) + Q1n - Q0n
+        
+        ################################################################################
+        # Compute kappa
+        ################################################################################
+        
+        # Construct the outcomes for the kernel ridge regression
+        KRR_outcome_S1 <- kernelMatrixS1 %*% rep(1/n,n)
+        KRR_outcome_S2 <- kernelMatrixS2 %*% rep(1/n,n)
+        
+        # Compute kernel ridge regression unless S1 is full vector of covariates (in this case the estimator simplifies and no need to perform KRR)
+        if(!setequal(S1,names(W))){
+          
+          #klrs_S1 <- cv_klrs(x = S1_vars, y = KRR_outcome_S1, k_folds = 5, weights=rep(1,length(KRR_outcome_S1)), b=bandwidth, lambda_range = 10^(seq(0, 2, 0.5)))
+          #lambda_S1 <- klrs_S1$lambda; print(lambda_S1)
+          lambda_S1 <- 1
+          
+          K_S1 <- kernelMatrixS1
+          W_S1 <- chol2inv(chol((K_S1 + sqrt(log(n)/n) * lambda_S1 * diag(rep(1,n)))))
+          
+        } else {
+          
+          K_S1 <- diag(rep(1,n))
+          W_S1 <- diag(rep(1,n))
+          
+        }
+        
+        # Compute kernel ridge regression unless S2 is empty vector of covariates (in this case the estimator simplifies and no need to perform KRR)
+        if(!identical(S2,NULL)){
+          
+          #klrs_S2 <- cv_klrs(x = S2_vars, y = KRR_outcome_S2, k_folds = 5, weights=rep(1,length(KRR_outcome_S2)), b=bandwidth, lambda_range = 10^(seq(0, 2, 0.5)))
+          #lambda_S2 <- klrs_S2$lambda; print(lambda_S2)
+          lambda_S2 <- 1
+          
+          K_S2 <- kernelMatrixS2
+          W_S2 <- chol2inv(chol((K_S2 + sqrt(log(n)/n) * lambda_S2 * diag(rep(1,n)))))
+          
+        } else {
+          
+          K_S2 <- kernelMatrixS2
+          W_S2 <- diag(rep(1,n))/n
+          
+        }
+        
+        ################################################################################
+        ##### Compute CATE nuisance parameter (\nu_n) 
+        ################################################################################
+        
+        #klrs_psi <- cv_klrs(x = W, y = psi, k_folds = 5, weights= rep(1,length(psi)), b=bandwidth, lambda_range = 10^(seq(0, 3, 0.5)))
+        #lambda_tau <- klrs_psi$lambda
+        lambda_tau <- 1
+        M <-  chol2inv(chol((kernelMatrix + sqrt(log(n)/n) * lambda_tau * diag(rep(1,n)))))
+        tau_n <- kernelMatrix %*% M %*% psi
+        
+        Q0n_new <- Q0n
+        Q1n_new <- Q0n + tau_n
+        
+        ### CATE pseudooutcome
+        psi_new <- A/gn * (Y - Q1n_new) - (1-A)/(1-gn) * (Y - Q0n_new) + Q1n_new - Q0n_new
+        
+        nuS1 <- K_S1 %*% W_S1 %*% kernelMatrix %*% M %*% psi_new
+        
+        # Compute kernel ridge regression unless S2 is empty vector of covariates (in this case the estimator simplifies and no need to perform KRR)
+        if(!identical(S2,NULL)){
+          nuS2 <- K_S2 %*% W_S2 %*% kernelMatrix %*% M %*% psi_new
+        } else {
+          nuS2 <- rep(mean(psi_new), length(psi_new))
+        }
+        
+        ################################################################################
+        ##### Compute the the MSE for nuisance parameters
+        ################################################################################
+        
+        mse0_gn <- mean((gn-pi_0)^2)
+        mse0_Q0n <- mean((Q0n-Q0_0)^2)
+        mse0_Q1n <- mean((Q1n-Q1_0)^2)
+        mse0_tau <- mean((tau_n-tau_0)^2)
+        
+        ### Compute betas
+        betaS1 <- psi_new - nuS1
+        betaS2 <- psi_new - nuS2
+        
+        ### Compute alphas
+        alphaS1 <- nuS1
+        alphaS2 <- nuS2
+        
+        alphaS1_list[[j]] <- alphaS1
+        alphaS2_list[[j]] <- alphaS2
+        
+        betaS1_list[[j]] <- betaS1
+        betaS2_list[[j]] <- betaS2
+        
+        K_S1_list[[j]] <- K_S1
+        K_S2_list[[j]] <- K_S2
+        
+        W_S1_list[[j]] <- W_S1
+        W_S2_list[[j]] <- W_S2
+        
+      }
+      
+      ################################################################################
+      ##### Compute the squared RKHS norm of the one-step estimator
+      ################################################################################
+      
+      # Compute the RKHS norm of the one-step estimator
+      one_step_RKHSnorm_squared0 <- as.numeric(comp_one_step_RKHSnorm_squared_new(alphaS1=alphaS1_list, alphaS2=alphaS2_list,
+                                                                                  betaS1=betaS1_list, betaS2=betaS2_list,
+                                                                                  W_S1=W_S1_list, W_S2=W_S2_list,
+                                                                                  K_S1=K_S1_list, K_S2=K_S2_list,
+                                                                                  kernelMatrix=kernelMatrix,
+                                                                                  VIM_method=VIM_method,
+                                                                                  W_dim=W_dim, n_MC=n_MC))
+      
+      ################################################################################
+      ##### Compute the threshold using bootstrap
+      ################################################################################
+      
+      # Compute the threshold estimate using bootstrap
+      zeta_hat0 <- as.numeric(comp_zeta_hat_fast_new(alphaS1=alphaS1_list, alphaS2=alphaS2_list,
+                                                     betaS1=betaS1_list, betaS2=betaS2_list,
+                                                     W_S1=W_S1_list, W_S2=W_S2_list,
+                                                     K_S1=K_S1_list, K_S2=K_S2_list,
+                                                     kernelMatrix=kernelMatrix,
+                                                     n_boot=n_boot, alpha=alpha,
+                                                     VIM_method=VIM_method,
+                                                     W_dim=W_dim, n_MC=n_MC))
+      
+    }
+    
+    res0 <- c(one_step_RKHSnorm_squared0, zeta_hat0, mse0_gn, mse0_Q0n, mse0_Q1n, mse0_tau)
+    
+    res[i,] <- res0
+    
+    end_time <- Sys.time()
+    cat(end_time - start_time, n,i,"\n")
+    
+  }
+  
+  return(res)
+  
+}
 
 ################################################################################
 #### Old functions
@@ -2395,5 +3113,4 @@ importance_test = function(S,test_variable,W_dim,n,n_sims,n_boot,alpha,n_MC,sigm
   return(res)
   
 }
-
 
