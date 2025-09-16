@@ -323,7 +323,7 @@ importance_test_new = function(S,test_variable,W_dim,n,n_sims,n_boot,alpha,n_MC,
       # Compute kernel ridge regression unless S1 is full vector of covariates (in this case the estimator simplifies and no need to perform KRR)
       if(!setequal(S1,names(W))){
         
-        #klrs_S1 <- cv_klrs(x = S1_vars, y = KRR_outcome_S1, k_folds = 5, weights=rep(1,length(KRR_outcome_S1)), b=bandwidth, lambda_range = 10^(seq(0, 2, 0.5)))
+        #klrs_S1 <- cv_klrs(x = S1_vars, y = KRR_outcome_S1, k_folds = 5, weights=rep(1,length(KRR_outcome_S1)), b=bandwidth)
         #lambda_S1 <- klrs_S1$lambda; print(lambda_S1)
         lambda_S1 <- 1
         
@@ -331,7 +331,6 @@ importance_test_new = function(S,test_variable,W_dim,n,n_sims,n_boot,alpha,n_MC,
         #W_S1 <- chol2inv(chol((K_S1 + lambda_S1 * diag(rep(1,n)))))
         #W_S1 <- chol2inv(chol((K_S1 + sqrt(log(n)/n) * lambda_S1 * diag(rep(1,n)))))
         W_S1 <- chol2inv(chol((K_S1 + (log(n))^2/sqrt(n) * lambda_S1 * diag(rep(1,n)))))
-        
         
       } else {
         
@@ -343,7 +342,7 @@ importance_test_new = function(S,test_variable,W_dim,n,n_sims,n_boot,alpha,n_MC,
       # Compute kernel ridge regression unless S2 is empty vector of covariates (in this case the estimator simplifies and no need to perform KRR)
       if(!identical(S2,NULL)){
         
-        #klrs_S2 <- cv_klrs(x = S2_vars, y = KRR_outcome_S2, k_folds = 5, weights=rep(1,length(KRR_outcome_S2)), b=bandwidth, lambda_range = 10^(seq(0, 2, 0.5)))
+        #klrs_S2 <- cv_klrs(x = S2_vars, y = KRR_outcome_S2, k_folds = 5, weights=rep(1,length(KRR_outcome_S2)), b=bandwidth)
         #lambda_S2 <- klrs_S2$lambda; print(lambda_S2)
         lambda_S2 <- 1
         
@@ -351,7 +350,7 @@ importance_test_new = function(S,test_variable,W_dim,n,n_sims,n_boot,alpha,n_MC,
         #W_S2 <- chol2inv(chol((K_S2 + lambda_S2 * diag(rep(1,n)))))
         #W_S2 <- chol2inv(chol((K_S2 + sqrt(log(n)/n) * lambda_S2 * diag(rep(1,n)))))
         W_S2 <- chol2inv(chol((K_S2 + (log(n))^2/sqrt(n) * lambda_S2 * diag(rep(1,n)))))
-        
+
       } else {
         
         K_S2 <- kernelMatrixS2
@@ -377,14 +376,14 @@ importance_test_new = function(S,test_variable,W_dim,n,n_sims,n_boot,alpha,n_MC,
       ##### Compute CATE nuisance parameter (\nu_n) (new)
       ################################################################################
       
-      #klrs_psi <- cv_klrs(x = W, y = psi, k_folds = 5, weights= rep(1,length(psi)), b=bandwidth, lambda_range = 10^(seq(0, 3, 0.5)))
+      #klrs_psi <- cv_klrs(x = W, y = psi, k_folds = 5, weights= rep(1,length(psi)), b=bandwidth)
       #lambda_tau <- klrs_psi$lambda; print(lambda_tau)
       lambda_tau <- 1
       
       #M <-  chol2inv(chol((kernelMatrix + lambda_tau * diag(rep(1,n)))))
       #M <-  chol2inv(chol((kernelMatrix + sqrt(log(n)/n) * lambda_tau * diag(rep(1,n)))))
       M <-  chol2inv(chol((kernelMatrix + (log(n))^2/sqrt(n) * lambda_tau * diag(rep(1,n)))))
-      
+
       tau_n <- kernelMatrix %*% M %*% psi
       
       Q0n_new <- Q0n
@@ -569,6 +568,7 @@ importance_test_new = function(S,test_variable,W_dim,n,n_sims,n_boot,alpha,n_MC,
         #klrs_psi <- cv_klrs(x = W, y = psi, k_folds = 5, weights= rep(1,length(psi)), b=bandwidth, lambda_range = 10^(seq(0, 3, 0.5)))
         #lambda_tau <- klrs_psi$lambda
         lambda_tau <- 1
+        
         #M <-  chol2inv(chol((kernelMatrix + sqrt(log(n)/n) * lambda_tau * diag(rep(1,n)))))
         M <-  chol2inv(chol((kernelMatrix + (log(n))^2/sqrt(n) * lambda_tau * diag(rep(1,n)))))
         

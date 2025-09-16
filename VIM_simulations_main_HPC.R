@@ -45,7 +45,7 @@ n_sims <- n_sims_list[this_time]
 alternative_type = "rough" 
 
 # Variable importance measure ("LOCO" or "Shapley")
-VIM_method = "Shapley" 
+VIM_method = "LOCO" 
 
 # Learner for nuisance parameter estimation ("HAL" or "SL" or "ranger")
 nuisance_learner = "ranger" 
@@ -78,7 +78,7 @@ alpha <- 0.05
 n_boot <- 5000
 
 #S_list <- list(c("W1"),c("W1","W2"),c("W1","W2","W3"),c("W1","W2","W3","W4"),c("W1","W2","W3","W4","W5"))
-S_list <- list(c("W1","W2","W3","W4","W5","W6","W7","W8","W9","W10"))
+S_list <- list(c("W1"), c("W1","W2","W3","W4","W5","W6","W7","W8","W9","W10"))
 
 for (i in 1:length(S_list)){
   for (n in c(2000, 1000, 500, 250)){
@@ -95,7 +95,7 @@ for (i in 1:length(S_list)){
                                    sim_scenario=sim_scenario)
 
         # Save the out file for the simulation run
-        saveRDS(res, paste0("results/Shapley_VIM_sim_output_n", n, "_sigma", sigma, "_beta", beta, "_", alternative_type, "_nsims", n_sims, "_nboot", n_boot,"_", nuisance_learner,"_",length(S_list[[i]]),"_", sim_scenario,"_updated_new0",this_time,".rds"))
+        saveRDS(res, paste0("results/VIM_sim_output_n", n, "_sigma", sigma, "_beta", beta, "_", alternative_type, "_nsims", n_sims, "_nboot", n_boot,"_", nuisance_learner,"_",length(S_list[[i]]),"_", sim_scenario,"_final0",this_time,".rds"))
         
       }
     }
