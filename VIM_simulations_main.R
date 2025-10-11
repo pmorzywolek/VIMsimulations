@@ -1,17 +1,12 @@
 
-# load the packages
-#library(hal9001)
+library(hal9001)
 library(KRLS)
-library(KRLS2)
 library(ranger)
 library(copula)
-library(rlearner)
-library(doParallel)
 library(SuperLearner)
-library(gtools)
 
-source('./VIM/sim_data.R')
-source('./VIM/functions.R')
+source('./sim_data.R')
+source('./functions.R')
 
 ################################################################################
 ##### Input
@@ -20,14 +15,13 @@ source('./VIM/functions.R')
 start_time <- Sys.time()
 
 # Number of simulations to compute the probability of rejection
-n_sims <- 10
-HPC_run <- 1
+n_sims <- 100
 
 # Sample size
-n <- 500
+n <- 250
 
 # Level of correlation between covariates (sigma = 0, 0.4, 0.8)
-sigma <- 0.8
+sigma <- 0
 
 # Variable importance (beta = 0, 1, 5)
 beta <- 0 
@@ -42,28 +36,24 @@ VIM_method = "LOCO"
 nuisance_learner = "ranger" 
 
 # Simulation scenario ("regular" or "reduced" or "HD")
-sim_scenario = "HD10"
+sim_scenario = "regular"
 
+# The dimension of the covariate vector (X_dim) corresponding to the chosen simulation set-up
 if (sim_scenario == "reduced"){
-  W_dim <- 3
-  S <- c("W1","W2","W3")
+  X_dim <- 3
 } else if (sim_scenario == "regular"){
-  W_dim <- 5
-  S <- c("W1","W2")
+  X_dim <- 5
 } else if (sim_scenario == "HD10"){
-  W_dim <- 10
-  S <- c("W1","W2","W3","W4","W5","W6","W7","W8","W9","W10")
+  X_dim <- 10
 } else if (sim_scenario == "HD"){
-  W_dim <- 20
-  S <- c("W1","W2","W3","W4","W5","W6","W7","W8","W9","W10","W11","W12","W13","W14","W15","W16","W17","W18","W19","W20")
+  X_dim <- 20
 }
 
 # Choose a variable for which we will test zero-importance
-test_variable <- "W1"
+test_variable <- "X1"
 
-# Set the number of Monte Carlo simulations to approximate the Shapley value
-n_MC <- factorial(W_dim)
-#n_MC <- 30
+# Set the number of Monte Carlo simulations to approximate the Shapley value (n_MC = factorial(X_dim) computes the exact values)
+n_MC <- factorial(X_dim)
 
 # Set the level of the test
 alpha <- 0.05
@@ -71,40 +61,20 @@ alpha <- 0.05
 # Set the number of bootstrap samples.
 n_boot <- 5000
 
+# Subvector of covariates defining the variable importance of interest. 
+# For LOCO variables this corresponds to V1 (see definition of gamma_LOCO in Section 2.2) and V2 is obtained as V1\{X1},
+# i.e. to compute LOO set V1 = X, to compute KOI set V1 = {X1}.
+# For Shapley value, set V1 = X. 
+V1 <- c("X1","X2","X3","X4","X5")
+
 # Run the test
-
-start_time0 <- Sys.time()
-
-set.seed(123)
-res <- importance_test_oracle2(S=S, test_variable=test_variable,
-                          W_dim=W_dim, n=n, n_sims=n_sims, n_boot=n_boot,
-                          alpha=alpha, n_MC=n_MC, sigma=sigma, beta=beta,
-                          alternative_type=alternative_type,
-                          VIM_method=VIM_method,
-                          nuisance_learner=nuisance_learner,
-                          sim_scenario=sim_scenario)
-print(res)
-
-end_time0 <- Sys.time()
-print(end_time0 - start_time0)
-
-# start_time00 <- Sys.time()
-# 
-# set.seed(123)
-# res1 <- importance_test(S=S, test_variable=test_variable,
-#                            W_dim=W_dim, n=n, n_sims=n_sims, n_boot=n_boot,
-#                            alpha=alpha, n_MC=n_MC, sigma=sigma, beta=beta,
-#                            alternative_type=alternative_type,
-#                            VIM_method=VIM_method,
-#                            nuisance_learner=nuisance_learner,
-#                            sim_scenario=sim_scenario)
-# print(res1)
-# 
-# end_time00 <- Sys.time()
-# print(end_time00 - start_time00)
-# 
-# print(res$one_step_RKHSnorm_squared - res1$one_step_RKHSnorm_squared)
-# print(res$zeta_hat - res1$zeta_hat)
+res <- importance_test(V=V1, test_variable=test_variable,
+                       X_dim=X_dim, n=n, n_sims=n_sims, n_boot=n_boot,
+                       alpha=alpha, n_MC=n_MC, sigma=sigma, beta=beta,
+                       alternative_type=alternative_type,
+                       VIM_method=VIM_method,
+                       nuisance_learner=nuisance_learner,
+                       sim_scenario=sim_scenario)
 
 # Compute bootstrap based confidence intervals  
 CI_low <- res$one_step_RKHSnorm_squared - res$zeta_hat/n
@@ -114,8 +84,8 @@ CI_up <- res$one_step_RKHSnorm_squared + res$zeta_hat/n
 test_outcome <- as.numeric(res$one_step_RKHSnorm_squared > res$zeta_hat/n)
 prob_reject <- sum(test_outcome)/n_sims
 
-# Save the out file for the simulation run
-#saveRDS(res, paste0("/home/pmorzywo/VIM/results/VIM_sim_output", "_sim", sim.num,  "_n", n, "_nsims", n_sims,".rds"))
+# Save the file with the results from the simulation run
+#saveRDS(res, paste0("/results/VIM_sim_output", "_sim", sim.num,  "_n", n, "_nsims", n_sims,".rds"))
 
 end_time <- Sys.time()
 print(end_time - start_time)

@@ -1,126 +1,134 @@
 
-#############################
-### Simulations scenarios for variable importance
-### by PM et al. 
-#############################
+################################################################################
+### Simulations scenarios for the simulation study for the paper 
+### "Inference on local variable measures for heterogeneous treatment effects"
+################################################################################
 
-sim.data.pm = function(n, sigma, beta, alternative_type, sim_scenario){
+
+### Input ######################################################################
+
+## n - sample size
+## sigma - correlatin between covariates
+## beta - coefficient of X1 (which is a covariate whose importance we are testing in the simulation study) 
+# in the in the partially linear model generating tau (treatment effect). Parameter beta controls variable importance of X1.
+## alternative type - specifies form of tau, i.e. treatment effect function, and sets the alternative type (eithr "smooth" or "rough")
+## sim_scenario - sets the dimensionality of the covariates in a given set-up. We considered four set-ups:
+# "reduced" (X_dim = 3), "regular" (X_dim = 5), "HD10" (X_dim = 10) and "HD" (X_dim = 20).
+
+################################################################################
+
+sim.data = function(n, sigma, beta, alternative_type, sim_scenario){
   
-  # Define the rough alternative function 
-  g = function(W){return(sin(5*pi*W))}
+  # Define the function to for the rough alternative 
+  g = function(X){return(sin(5*pi*X))}
   
   if (sim_scenario == "reduced"){
     
     # Number of covariates in the simulation setting
-    W_dim <- 3
-    
-    # Simulate the reduced simulation setting
-    #f = function(W2,W3){(W2^2 + W3 - 2*W3)/5}
+    X_dim <- 3
     
     # Simulate covariates and treatment variable
-    W <- as.data.frame(rCopula(n, normalCopula(sigma, dim = W_dim)))
-    names(W) <- c("W1","W2","W3")
+    X <- as.data.frame(rCopula(n, normalCopula(sigma, dim = X_dim)))
+    names(X) <- c("X1","X2","X3")
     
     # Treatment variable
-    A <- rbinom(n, size=1, exp(-0.4*W$W1+0.1*W$W1*W$W2)/(1+exp(-0.4*W$W1+0.1*W$W1*W$W2)))
+    A <- rbinom(n, size=1, exp(-0.4*X$X1+0.1*X$X1*X$X2)/(1+exp(-0.4*X$X1+0.1*X$X1*X$X2)))
     
-    # Form of CATE function
+    # Conditional Average Treatment Effect (CATE) function
     if(alternative_type=="smooth"){
       # Smooth alternative
-      #tau <- beta * W$W1 + f(W$W2,W$W3) 
-      tau <- beta * W$W1 
+      tau <- beta * X$X1 
     } else {
       # Rough alternative (g rough function)
-      #tau <- beta * g(W$W1) + f(W$W2,W$W3) 
-      tau <- beta * g(W$W1) 
+      tau <- beta * g(X$X1) 
     }
     
     # Simulate the outcome variable
-    Y <- rnorm(n, mean = W$W1*W$W2+2*W$W2^2-W$W1 + A*tau, sd = 1)
+    Y <- rnorm(n, mean = X$X1*X$X2+2*X$X2^2-X$X1 + A*tau, sd = 1)
     
   } else if (sim_scenario == "regular"){
     
     # Number of covariates in the simulation setting
-    W_dim <- 5
+    X_dim <- 5
     
-    # Simulate the normal simulation setting  
-    f = function(W2,W3,W4,W5){(W2^2 + W3 - 2*W3*W4 + 4*(W5))/5}
+    # Function used for generating CATE function tau 
+    f = function(X2,X3,X4,X5){(X2^2 + X3 - 2*X3*X4 + 4*(X5))/5}
     
     # Simulate covariates and treatment variable
-    W <- as.data.frame(rCopula(n, normalCopula(sigma, dim = W_dim)))
-    names(W) <- c("W1","W2","W3","W4","W5")
+    X <- as.data.frame(rCopula(n, normalCopula(sigma, dim = X_dim)))
+    names(X) <- c("X1","X2","X3","X4","X5")
     
     # Treatment variable
-    A <- rbinom(n, size=1, exp(-0.4*W$W1+0.1*W$W1*W$W2)/(1+exp(-0.4*W$W1+0.1*W$W1*W$W2)))
+    A <- rbinom(n, size=1, exp(-0.4*X$X1+0.1*X$X1*X$X2)/(1+exp(-0.4*X$X1+0.1*X$X1*X$X2)))
     
-    # Form of CATE function
+    # CATE function
     if(alternative_type=="smooth"){
       # Smooth alternative
-      tau <- beta * W$W1 + f(W$W2,W$W3,W$W4,W$W5) 
+      tau <- beta * X$X1 + f(X$X2,X$X3,X$X4,X$X5) 
     } else {
       # Rough alternative (g rough function)
-      tau <- beta * g(W$W1) + f(W$W2,W$W3,W$W4,W$W5) 
+      tau <- beta * g(X$X1) + f(X$X2,X$X3,X$X4,X$X5) 
     }
     
     # Simulate the outcome variable
-    Y <- rnorm(n, mean = W$W1*W$W2+2*W$W2^2-W$W1 + A*tau, sd = 1)
+    Y <- rnorm(n, mean = X$X1*X$X2+2*X$X2^2-X$X1 + A*tau, sd = 1)
     
   } else if (sim_scenario == "HD10"){
     
     # Number of covariates in the simulation setting
-    W_dim <- 10
+    X_dim <- 10
     
-    # Simulate the normal simulation setting  
-    f = function(W2,W3,W4,W5){(W2^2 + W3 - 2*W3*W4 + 4*(W5))/5}
+    # Function used for generating CATE function tau
+    f = function(X2,X3,X4,X5){(X2^2 + X3 - 2*X3*X4 + 4*(X5))/5}
     
     # Simulate covariates and treatment variable
-    W <- as.data.frame(rCopula(n, normalCopula(sigma, dim = W_dim)))
-    names(W) <- c("W1","W2","W3","W4","W5","W6","W7","W8","W9","W10")
+    X <- as.data.frame(rCopula(n, normalCopula(sigma, dim = X_dim)))
+    names(X) <- c("X1","X2","X3","X4","X5","X6","X7","X8","X9","X10")
     
     # Treatment variable
-    A <- rbinom(n, size=1, exp(-0.4*W$W1+0.1*W$W1*W$W2)/(1+exp(-0.4*W$W1+0.1*W$W1*W$W2)))
+    A <- rbinom(n, size=1, exp(-0.4*X$X1+0.1*X$X1*X$X2)/(1+exp(-0.4*X$X1+0.1*X$X1*X$X2)))
     
     # Form of CATE function
     if(alternative_type=="smooth"){
       # Smooth alternative
-      tau <- beta * W$W1 + f(W$W2,W$W3,W$W4,W$W5) 
+      tau <- beta * X$X1 + f(X$X2,X$X3,X$X4,X$X5) 
     } else {
       # Rough alternative (g rough function)
-      tau <- beta * g(W$W1) + f(W$W2,W$W3,W$W4,W$W5) 
+      tau <- beta * g(X$X1) + f(X$X2,X$X3,X$X4,X$X5) 
     }
     
     # Simulate the outcome variable
-    Y <- rnorm(n, mean = W$W1*W$W2+2*W$W2^2-W$W1 + A*tau, sd = 1)
+    Y <- rnorm(n, mean = X$X1*X$X2+2*X$X2^2-X$X1 + A*tau, sd = 1)
     
   } else if (sim_scenario == "HD"){
     
     # Number of covariates in the simulation setting
-    W_dim <- 20
+    X_dim <- 20
     
-    # Simulate the normal simulation setting  
-    f = function(W2,W3,W4,W5){(W2^2 + W3 - 2*W3*W4 + 4*(W5))/5}
+    # Function used for generating CATE function tau  
+    f = function(X2,X3,X4,X5){(X2^2 + X3 - 2*X3*X4 + 4*(X5))/5}
     
     # Simulate covariates and treatment variable
-    W <- as.data.frame(rCopula(n, normalCopula(sigma, dim = W_dim)))
-    names(W) <- c("W1","W2","W3","W4","W5","W6","W7","W8","W9","W10","W11","W12","W13","W14","W15","W16","W17","W18","W19","W20")
+    X <- as.data.frame(rCopula(n, normalCopula(sigma, dim = X_dim)))
+    names(X) <- c("X1","X2","X3","X4","X5","X6","X7","X8","X9","X10","X11","X12","X13","X14","X15","X16","X17","X18","X19","X20")
     
     # Treatment variable
-    A <- rbinom(n, size=1, exp(-0.4*W$W1+0.1*W$W1*W$W2)/(1+exp(-0.4*W$W1+0.1*W$W1*W$W2)))
+    A <- rbinom(n, size=1, exp(-0.4*X$X1+0.1*X$X1*X$X2)/(1+exp(-0.4*X$X1+0.1*X$X1*X$X2)))
     
-    # Form of CATE function
+    # CATE function
     if(alternative_type=="smooth"){
       # Smooth alternative
-      tau <- beta * W$W1 + f(W$W2,W$W3,W$W4,W$W5) 
+      tau <- beta * X$X1 + f(X$X2,X$X3,X$X4,X$X5) 
     } else {
       # Rough alternative (g rough function)
-      tau <- beta * g(W$W1) + f(W$W2,W$W3,W$W4,W$W5) 
+      tau <- beta * g(X$X1) + f(X$X2,X$X3,X$X4,X$X5) 
     }
     
     # Simulate the outcome variable
-    Y <- rnorm(n, mean = W$W1*W$W2+2*W$W2^2-W$W1 + A*tau, sd = 1)
+    Y <- rnorm(n, mean = X$X1*X$X2+2*X$X2^2-X$X1 + A*tau, sd = 1)
     
   }
   
-  return(list(W=W,A=A,Y=Y, tau=tau))
+  return(list(X=X,A=A,Y=Y, tau=tau))
   
 }
