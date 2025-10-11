@@ -39,19 +39,19 @@ for (VIM_method in VIM_methods) {
               dt0 <- readRDS(paste0(
                 "~/Documents/UW/Projects/Variable_importance/Sim_results/Shapley/Shapley_VIM_sim_output_n",
                 n, "_sigma", sigma, "_beta", beta, "_", alternative_type,
-                "_nsims", n.sims, "_nboot", n.boot, "_ranger_10_", sim_scenario, "_new.rds"
+                "_nsims", n.sims, "_nboot", n.boot, "_ranger_10_", sim_scenario, "_final.rds"
               ))
             } else if (VIM_method == "Shapley approx.") {
               dt0 <- readRDS(paste0(
                 "~/Documents/UW/Projects/Variable_importance/Sim_results/Shapley/Shapley_VIM_sim_output_n",
                 n, "_sigma", sigma, "_beta", beta, "_", alternative_type,
-                "_nsims", n.sims, "_nboot", n.boot, "_ranger_10_", sim_scenario, "_updated.rds"
+                "_nsims", n.sims, "_nboot", n.boot, "_ranger_10_", sim_scenario, "_final.rds"
               ))
             } else if (VIM_method == "LOO") {
               dt0 <- readRDS(paste0(
                 "~/Documents/UW/Projects/Variable_importance/Sim_results/LOCO/VIM_sim_output_n",
                 n, "_sigma", sigma, "_beta", beta, "_", alternative_type,
-                "_nsims", n.sims, "_nboot", n.boot, "_ranger_10_", sim_scenario, "_updated.rds"
+                "_nsims", n.sims, "_nboot", n.boot, "_ranger_10_", sim_scenario, "_final.rds"
               ))
             } else if (VIM_method == "KOI") {
               dt0 <- readRDS(paste0(

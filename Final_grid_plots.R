@@ -43,19 +43,19 @@ for (VIM_method in VIM_methods) {
               dt0 <- readRDS(paste0(
                 "~/Documents/UW/Projects/Variable_importance/Sim_results/Shapley/Shapley_VIM_sim_output_n",
                 n, "_sigma", sigma, "_beta", beta, "_", alternative_type,
-                "_nsims", n.sims, "_nboot", n.boot, "_ranger_10_", sim_scenario, "_updated.rds" # (updated for reduced)
+                "_nsims", n.sims, "_nboot", n.boot, "_ranger_10_", sim_scenario, "_final.rds" # (updated for reduced)
               ))
             } else if (VIM_method == "LOO") {
               dt0 <- readRDS(paste0(
                 "~/Documents/UW/Projects/Variable_importance/Sim_results/LOCO/VIM_sim_output_n",
                 n, "_sigma", sigma, "_beta", beta, "_", alternative_type,
-                "_nsims", n.sims, "_nboot", n.boot, "_ranger_10_", sim_scenario, "_updated.rds"
+                "_nsims", n.sims, "_nboot", n.boot, "_ranger_10_", sim_scenario, "_final.rds"
               ))
             } else if (VIM_method == "KOI") {
               dt0 <- readRDS(paste0(
                 "~/Documents/UW/Projects/Variable_importance/Sim_results/LOCO/VIM_sim_output_n",
                 n, "_sigma", sigma, "_beta", beta, "_", alternative_type,
-                "_nsims", n.sims, "_nboot", n.boot, "_ranger_1_", sim_scenario, "_updated.rds"
+                "_nsims", n.sims, "_nboot", n.boot, "_ranger_1_", sim_scenario, "_final.rds"
               ))
             }
             
@@ -107,7 +107,7 @@ data_plot$simulation_setting <- factor(
   data_plot$simulation_setting,
   levels = c("Null", "Smooth alternatives", "Rough alternatives")
 )
-data_plot$VIM_method <- factor(data_plot$VIM_method, levels = c("LOO", "KOI", "Shapley", "Shapley approx."))
+data_plot$VIM_method <- factor(data_plot$VIM_method, levels = c("LOO", "KOI", "Shapley"))
 
 # ---------------------------------------------
 # Manual color mapping

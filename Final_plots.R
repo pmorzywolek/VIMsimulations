@@ -9,7 +9,7 @@ n.boot <- 5000
 #sigma <- 0.6
 #beta <- 0
 
-VIM_method <- "Shapley"
+VIM_method <- "LOCO"
 
 alternative.type <- "smooth"
 
@@ -20,12 +20,12 @@ nuisance_learner <- "ranger"
 
 data_plot <- c()
 
-for (sigma in c(0)){
+for (sigma in c(0,0.4,0.8)){
   for (beta in c(0)){
-    dt_250 <- readRDS(paste0("~/Documents/UW/Projects/Variable_importance/Sim_results/",VIM_method,"/Shapley_VIM_sim_output_n250_sigma",sigma,"_beta",beta,"_",alternative.type,"_nsims",n.sims,"_nboot",n.boot,"_",nuisance_learner,"_10_",sim_scenario,"_updated_new.rds"))    
-    dt_500 <- readRDS(paste0("~/Documents/UW/Projects/Variable_importance/Sim_results/",VIM_method,"/Shapley_VIM_sim_output_n500_sigma",sigma,"_beta",beta,"_",alternative.type,"_nsims",n.sims,"_nboot",n.boot,"_",nuisance_learner,"_10_",sim_scenario,"_updated_new.rds"))
-    dt_1000 <- readRDS(paste0("~/Documents/UW/Projects/Variable_importance/Sim_results/",VIM_method,"/Shapley_VIM_sim_output_n1000_sigma",sigma,"_beta",beta,"_",alternative.type,"_nsims",n.sims,"_nboot",n.boot,"_",nuisance_learner,"_10_",sim_scenario,"_updated_new.rds"))
-    dt_2000 <- readRDS(paste0("~/Documents/UW/Projects/Variable_importance/Sim_results/",VIM_method,"/Shapley_VIM_sim_output_n2000_sigma",sigma,"_beta",beta,"_",alternative.type,"_nsims",n.sims,"_nboot",n.boot,"_",nuisance_learner,"_10_",sim_scenario,"_updated_new.rds"))
+    dt_250 <- readRDS(paste0("~/Documents/UW/Projects/Variable_importance/Sim_results/",VIM_method,"/VIM_sim_output_n250_sigma",sigma,"_beta",beta,"_",alternative.type,"_nsims",n.sims,"_nboot",n.boot,"_",nuisance_learner,"_1_",sim_scenario,"_test.rds"))    
+    dt_500 <- readRDS(paste0("~/Documents/UW/Projects/Variable_importance/Sim_results/",VIM_method,"/VIM_sim_output_n500_sigma",sigma,"_beta",beta,"_",alternative.type,"_nsims",n.sims,"_nboot",n.boot,"_",nuisance_learner,"_1_",sim_scenario,"_test.rds"))
+    dt_1000 <- readRDS(paste0("~/Documents/UW/Projects/Variable_importance/Sim_results/",VIM_method,"/VIM_sim_output_n1000_sigma",sigma,"_beta",beta,"_",alternative.type,"_nsims",n.sims,"_nboot",n.boot,"_",nuisance_learner,"_1_",sim_scenario,"_test.rds"))
+    dt_2000 <- readRDS(paste0("~/Documents/UW/Projects/Variable_importance/Sim_results/",VIM_method,"/VIM_sim_output_n2000_sigma",sigma,"_beta",beta,"_",alternative.type,"_nsims",n.sims,"_nboot",n.boot,"_",nuisance_learner,"_1_",sim_scenario,"_test.rds"))
 
     ########################################
     ########## ranger
