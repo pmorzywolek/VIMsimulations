@@ -1,17 +1,5 @@
 # VIM_simulations
 
-R code for performing the simulations from the paper "Inference on local variable importance measure for heterogenous treatment effects" 
-Files:
-
--   VIM_simulations_main.R - the main function for computing the test of variable's no importance
-  
--   sim_data.R - file containing the simulation settings 
-
--   functions.R - file containing the intermediate functions used for computation of the test
-
-
-# VIM_simulations
-
 This repository contains **R code** for running the simulations from the paper:  
 *“Inference on Local Variable Importance Measure for Heterogeneous Treatment Effects.”*
 
