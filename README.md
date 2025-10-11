@@ -1,13 +1,31 @@
 # VIM_simulations
 
-Simulations for the variable importance project.
-
+R code for performing the simulations from the paper "Inference on local variable importance measure for heterogenous treatment effects" 
 Files:
 
--   sim_settings.R - file containing the simulation settings taken from the paper "An Omnibus Non-Parametric Test of Equality in Distribution for Unknown Functions" by A. Luedtke et al.
+-   VIM_simulations_main.R - the main function for computing the test of variable's no importance
+  
+-   sim_data.R - file containing the simulation settings 
 
--   functions_test2.R - file containing the intermediate functions used for computation of the test
+-   functions.R - file containing the intermediate functions used for computation of the test
 
--   VIM_simulations.R - computation of the test
 
--   VIM_simulations.R - computation of the test on HPC
+# VIM_simulations
+
+This repository contains **R code** for running the simulations from the paper:  
+*“Inference on Local Variable Importance Measure for Heterogeneous Treatment Effects.”*
+
+## 📂 Files Overview
+
+- **`VIM_simulations_main.R`**  
+  The main script for computing the test of a variable’s importance (null hypothesis of no importance).
+
+- **`sim_data.R`**  
+  Defines the simulation settings used in the experiments.
+
+- **`functions.R`**  
+  Contains helper functions required for the computation of the test.
+
+
+
+
