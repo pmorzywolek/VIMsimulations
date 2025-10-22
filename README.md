@@ -1,7 +1,6 @@
 # VIM_simulations
 
-This repository contains **R code** for running the simulations from the paper:  
-*“Inference on Local Variable Importance Measure for Heterogeneous Treatment Effects.”*
+This repository contains **R code** for running the simulations from the paper *“Inference on Local Variable Importance Measure for Heterogeneous Treatment Effects”* (https://arxiv.org/abs/2510.18843).
 
 ## 📂 Files Overview
 
