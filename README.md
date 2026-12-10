@@ -1,4 +1,4 @@
-# VIM_simulations
+# VIMsimulations
 
 This repository contains **R code** for reproducing the simulation experiments and empirical analysis from the paper *“Inference on Variable Importance for Treatment Effect Heterogeneity: Shapley Values and Beyond”* (https://arxiv.org/abs/2510.18843).
 
