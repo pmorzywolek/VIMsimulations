@@ -1,694 +1,556 @@
+# One-step RKHS estimators with independent nuisance-training and evaluation data.
+# All nuisance fitting uses the training sample; bootstrap resamples evaluation
+# contributions with fitted nuisances held fixed. The median bandwidth uses
+# training covariates only and remains fixed during evaluation and bootstrap.
 
-### Function to compute nuisance parameters (propensity score and outcome regressions)
-comp_nuisance_params = function(Y,A,X,newX,V1,V2,nuisance_learner){
+# Estimate g(x)=P(A=1|X=x) and mu(a,x)=E[Y|A=a,X=x] using training observations.
+comp_nuisance_params = function(Y,A,X,newX,nuisance_learner){
   
   ### Inputs:
   # Y - outcome
   # A - binary treatment 
-  # X - vector of covariates
-  # newX - separate vector covariates used to compute predictions
-  # V1, V2 - subsets of covariates defining variable importance measure of interest (for LOO: V1=X and V2=X\X1; for KOO: V1=X1 and V2=null)
+  # X - training data frame of covariates
+  # newX - held-out covariate data frame used for predictions
   # nuisance_learner - chosen model to compute nuisance parameters ("ranger", "HAL" or "SL")
   
-  # Size of validation sets
-  n_val=nrow(newX)
-  
-  # Fit the propensity score model
-  if(nuisance_learner=="HAL"){
-    # Set the max_degree k for HAL
-    k <- 2
-    gn_model <- fit_hal(Y=A,X=X, family = "binomial", max_degree = k, fit_control = list(maxit = 10^6))
-    gn_val <- predict(gn_model, new_data = newX)
-  } else if (nuisance_learner=="ranger"){
-    gn_model = ranger(y=A,x=X)
-    gn_val = predict(gn_model, newX)$predict
-  } else if (nuisance_learner=="SL"){
-    SL.library=c('SL.ranger','SL.earth','SL.gam','SL.glm','SL.hal9001')
-    gn_model = SuperLearner(Y=A,X=X,SL.library=SL.library,family='binomial',cvControl = list(V = 2))
-    gn_val = as.vector(predict(gn_model, newdata = newX, onlySL = TRUE)$pred)
+  # Fit on all covariates in one training fold and predict the held-out fold.
+  # These nuisance estimates are shared across all coalitions.
+  nuisance_learner <- match.arg(nuisance_learner, c("ranger", "HAL", "SL"))
+  package <- switch(nuisance_learner, ranger = "ranger", HAL = "hal9001", SL = "SuperLearner")
+  .vim_require(package)
+  if (length(Y) != nrow(X) || length(A) != nrow(X) || !nrow(newX) ||
+      !identical(names(X), names(newX)) || any(!A %in% c(0, 1)) ||
+      any(!is.finite(Y))) stop("Invalid nuisance training/prediction data")
+
+  n_val <- nrow(newX)
+  # The joint outcome model includes treatment as a predictor. Predict each
+  # held-out observation at A=0 first, then at A=1 in the same row order.
+  outcome_train <- data.frame(X = X, A = A)
+  outcome_predict <- data.frame(X = rbind(newX, newX),
+                                A = rep(c(0, 1), each = n_val))
+
+  # The paper runs use ranger regression forests: A is numeric 0/1 for g,
+  # and the outcome forest has A as an additional covariate (an S-learner).
+  # They are not probability forests or separate outcome fits by treatment arm.
+  if (nuisance_learner == "HAL") {
+    gn_model <- .vim_fit_hal(X, A, "binomial")
+    gn_val <- predict(gn_model, new_data=newX)
+    Qn_model <- .vim_fit_hal(outcome_train, Y, "gaussian")
+    Qn_val <- predict(Qn_model, new_data=outcome_predict)
+  } else if (nuisance_learner == "ranger") {
+    factor_handling <- if (any(vapply(X, is.factor, logical(1)))) "order" else "ignore"
+    gn_model <- ranger::ranger(y=A, x=X, respect.unordered.factors=factor_handling,
+                              num.threads=getOption("vim.num_threads", NULL))
+    gn_val <- predict(gn_model, newX, num.threads=getOption("vim.num_threads", NULL))$predictions
+    Qn_model <- ranger::ranger(y=Y, x=outcome_train, respect.unordered.factors=factor_handling,
+                              num.threads=getOption("vim.num_threads", NULL))
+    Qn_val <- predict(Qn_model, outcome_predict, num.threads=getOption("vim.num_threads", NULL))$predictions
+  } else {
+    SL.library <- c("SL.ranger", "SL.earth", "SL.gam", "SL.glm", "SL.hal9001")
+    gn_model <- SuperLearner::SuperLearner(Y=A, X=X, SL.library=SL.library,
+      family="binomial", cvControl=list(V=2))
+    gn_val <- as.vector(predict(gn_model, newdata=newX, onlySL=TRUE)$pred)
+    Qn_model <- SuperLearner::SuperLearner(Y=Y, X=outcome_train,
+      SL.library=SL.library, cvControl=list(V=2))
+    Qn_val <- as.vector(predict(Qn_model, newdata=outcome_predict, onlySL=TRUE)$pred)
   }
-  
-  # Fit the outcome regression model
-  if(nuisance_learner=="HAL"){
-    # Set the max_degree k for HAL
-    k <- 2
-    Qn_model <- fit_hal(Y=Y,X=data.frame(X=X,A=A), max_degree = k, fit_control = list(maxit = 10^6))
-    Qn_val <- predict(Qn_model, new_data = data.frame(X=rbind(newX,newX),A=rep(c(0,1),each=n_val)))
-  } else if (nuisance_learner=="ranger"){
-    Qn_model = ranger(y=Y,x=data.frame(X=X,A=A))
-    Qn_val = predict(Qn_model, data.frame(X=rbind(newX,newX),A=rep(c(0,1),each=n_val)))$predict
-  } else if (nuisance_learner=="SL"){
-    SL.library=c('SL.ranger','SL.earth','SL.gam','SL.glm','SL.hal9001')
-    Qn_model <- SuperLearner(Y=Y,X=data.frame(X=X,A=A),SL.library=SL.library, cvControl = list(V = 2))
-    Qn_val <- as.vector(predict(Qn_model, newdata = data.frame(X=rbind(newX,newX),A=rep(c(0,1),each=n_val)), onlySL = TRUE)$pred)
-  }
-  
+
   # Predictions of the outcome under treatment and under no-treatment from the outcome regression model
   Q0n_val = Qn_val[1:n_val]
   Q1n_val = Qn_val[(n_val+1):(2*n_val)]
   
-  my_list <- list(gn = gn_val,Q0n = Q0n_val,Q1n = Q1n_val)
+  # Return numeric propensity and treatment-specific outcome predictions.
+  my_list <- list(gn = as.numeric(gn_val),Q0n = as.numeric(Q0n_val),Q1n = as.numeric(Q1n_val))
+  if (any(lengths(my_list) != n_val) || any(!is.finite(unlist(my_list))))
+    stop("Nuisance predictions have invalid lengths or nonfinite values")
   return(my_list)
 }
 
-
-# Function to generate the permutation of the set of variables for the Monte Carlo simulation of the Shapley value
-sample_permutations = function(V, n_MC, test_variable){
-  
-  ### Inputs:
-  # V - subset of covariates used for buiding permutations
-  # n_MC - number of Monte Carlo simulations to approximate the Shapley value (n_MC = factorial(X_dim) computes the exact values)
-  # test_variable - the covariate tested for variable importance (in our simulation study it is X1)
-  
-  # Vector of indices to permute
-  index <- 1:length(V) 
-  
-  # If n_MC is set to factorial(length(V)) then we take all the permutation to compute Shapley values exactly. If n < factorial(length(V))
-  # then we sample a subset of all permutation and these are used to approximate Shapley values. 
-  if(n_MC==factorial(length(V))){
-    permutations_sample <- t(permutations(length(index),length(index),index))
-    V_permutations <- matrix(V[permutations_sample], length(index), n_MC)
+# Select the HAL lasso penalty with two folds. cv.glmnet requires at least three.
+.vim_fit_hal <- function(X, Y, family) {
+  fold_id <- integer(length(Y))
+  if (family == "binomial") {
+    # Balance treatment classes across the two validation folds.
+    for (a in 0:1) {
+      ids <- which(Y == a)
+      if (length(ids) < 4L)
+        stop("Two-fold HAL propensity CV needs at least four observations per treatment class.")
+      fold_id[ids] <- sample(rep(1:2, length.out=length(ids)))
+    }
   } else {
-    permutations_sample <- Rfast::colShuffle(matrix(index, length(index), n_MC))
-    V_permutations <- matrix(V[permutations_sample], length(index), n_MC)
+    fold_id <- sample(rep(1:2, length.out=length(Y)))
   }
-  
-  V1_list <- list()
-  V2_list <- list()
-  
-  # Find the position of specified test variable in a given permutation and compute 
-  # vector V2 (containing all the covariates occurring in a given permutation before 
-  # the test_variable) and vector V1 = V2 + X1.
-  for (i in 1:n_MC){
-    position <- match(test_variable, V_permutations[,i])
-    if(position > 1){
-      V2 <- V_permutations[1:(position - 1),i]
+
+  # Use the same basis and penalty grid for both folds and the full training fit.
+  fit <- hal9001::fit_hal(X=X, Y=Y, family=family, max_degree=2L, return_x_basis=TRUE,
+    fit_control=list(cv_select=FALSE, foldid=fold_id, maxit=10^6))
+  basis <- fit$x_basis
+  lambda <- fit$lambda_star
+  cv_loss <- numeric(length(lambda))
+  for (fold in 1:2) {
+    validation <- fold_id == fold
+    fold_fit <- glmnet::glmnet(basis[!validation, , drop=FALSE], Y[!validation],
+      family=family, lambda=lambda, standardize=FALSE, maxit=10^6)
+    available <- lambda >= min(fold_fit$lambda)
+    prediction <- predict(fold_fit, newx=basis[validation, , drop=FALSE],
+                          s=lambda[available], type="link")
+    observed <- Y[validation]
+    # Use binomial log loss for propensity and squared error for outcome.
+    loss <- if (family == "binomial") {
+      pmax(prediction, 0) - observed*prediction + log1p(exp(-abs(prediction)))
     } else {
-      V2 <- NULL
+      (observed - prediction)^2
     }
-    
-    # Construct V1
-    V1 <- c(V2, test_variable)
-    
-    # Save V1 and V2 to a list
-    V1_list[i] <- list(V1)
-    V2_list[i] <- list(V2)
+    cv_loss[available] <- cv_loss[available] + colSums(loss)
+    cv_loss[!available] <- Inf
   }
-  
-  my_list <- list(V1_list=V1_list, V2_list=V2_list)
-  return(my_list)
+  if (!any(is.finite(cv_loss))) stop("No HAL penalty could be evaluated in both folds.")
+
+  # Predict with the selected coefficients from the full training fit.
+  selected <- which.min(cv_loss)
+  fit$coefs <- fit$coefs[, selected, drop=FALSE]
+  fit$lambda_star <- lambda[selected]
+  fit$x_basis <- NULL
+  fit
 }
 
 
-# Function to compute squared RKHS norm of the one-step estimator (formula S4 in the Appendix)
-comp_one_step_RKHSnorm_squared = function(alphaV1, alphaV2, 
-                                          betaV1, betaV2, 
-                                          W_V1, W_V2, 
-                                          K_V1, K_V2, 
-                                          kernelMatrix, VIM_method, X_dim, n_MC){
-  
-  ### Input:
-  # alphaV1, alphaV2 - variables as defined in display S1 in the Appendix,
-  # betaV1, betaV2 - variables as defined in display S1 in the Appendix,
-  # W_V1, W_V2 - matrices as defined in display S3 in the Appendix,
-  # K_V1, K_V2 - kernal Gram matrices corresponding to subset of covariates V1 and V2 as defined in display S3 in the Appendix,
-  # kernelMatrix - kernal Gram matrix corresponding to the full set of covariates X,
-  # VIM_method - variable importance measure that one wishes to compute ("LOCO" or "Shapley")
-  # X_dim - dimensionality of the covariates vector
-  # n_MC - number of covariates permutations used to approximate Shapley values 
-  
-  n <- dim(kernelMatrix)[1]
-  
-  ##############################################################################
-  ##### Compute the squared RKHS norm of the one-step estimator (expression S4 in the Appendix)
-  ##############################################################################
-  
-  if (VIM_method=="LOCO"){
-  
-    # Compute intermediate term for the expression S4 in the Appendix (applied to the case of LOCO - see Section C.2)
-    W_V1_K_V1_betaV1 <- W_V1 %*% (K_V1 %*% betaV1)
-    W_V2_K_V2_betaV2 <- W_V2 %*% (K_V2 %*% betaV2)
-    
-    termV1 <- alphaV1 + W_V1_K_V1_betaV1
-    termV2 <- alphaV2 + W_V2_K_V2_betaV2
-    term <- termV1 - termV2
-    
-    # Compute expression S4 in the Appendix (applied to the case of LOCO - see Section C.2)
-    one_step_RKHSnorm_squared <- ( t(term) %*% kernelMatrix %*% term ) / n^2
-    
-  } else if (VIM_method=="Shapley"){
-    
-    W_V1_K_V1_betaV1 <- c()
-    W_V2_K_V2_betaV2 <- c()
-    
-    for (j in 1:n_MC){
-      
-      # Compute intermediate term for the expression S4 in the Appendix (applied to the case of Shapley - see Section C.4)
-      W_V1_K_V1_betaV1[[j]] <- W_V1[[j]] %*% K_V1[[j]] %*% betaV1[[j]]
-      W_V2_K_V2_betaV2[[j]] <- W_V2[[j]] %*% K_V2[[j]] %*% betaV2[[j]]
-      
-      }
-  
-  # Efficient computation of the expression S4 in the Appendix (to reduce the number of matrix multiplications)
-  sum_alphaV1 <- Reduce(`+`, alphaV1) 
-  sum_alphaV2 <- Reduce(`+`, alphaV2) 
-  
-  sum_W_V1_K_V1_betaV1 <- Reduce(`+`, W_V1_K_V1_betaV1) 
-  sum_W_V2_K_V2_betaV2 <- Reduce(`+`, W_V2_K_V2_betaV2)
-  
-  termV1 <- sum_alphaV1 + sum_W_V1_K_V1_betaV1
-  termV2 <- sum_alphaV2 + sum_W_V2_K_V2_betaV2
-  term <- termV1 - termV2
-  
-  # Compute expression S4 in the Appendix (applied to the case of LOCO - see Section C.4)
-  one_step_RKHSnorm_squared <- ( t(term) %*% kernelMatrix %*% term ) / (factorial(X_dim) * n)^2
-  
+# Install only missing dependencies. A personal library is used when the
+# system library is read-only; it is reused by later runs of these scripts.
+.vim_install_packages <- function(packages) {
+  user_library <- file.path(path.expand("~"), "R", paste0("VIM-library-", getRversion()))
+  if (dir.exists(user_library)) .libPaths(c(user_library, .libPaths()))
+  missing <- packages[!vapply(packages, requireNamespace, logical(1), quietly=TRUE)]
+  if (!length(missing)) return(invisible(NULL))
+  library_dir <- .libPaths()[1L]
+  if (file.access(library_dir, 2L) != 0L) {
+    dir.create(user_library, recursive=TRUE, showWarnings=FALSE)
+    if (!dir.exists(user_library) || file.access(user_library, 2L) != 0L)
+      stop("Cannot create a writable R package library: ", user_library, call.=FALSE)
+    library_dir <- user_library
+    .libPaths(c(library_dir, .libPaths()))
   }
-  return(one_step_RKHSnorm_squared)
+  install.packages(missing, repos="https://cloud.r-project.org", lib=library_dir)
+  if (!all(vapply(packages, requireNamespace, logical(1), quietly=TRUE)))
+    stop("A required package could not be installed. Check the installation messages above.", call.=FALSE)
+  invisible(NULL)
 }
 
+# Internal helpers validate inputs before model fitting and matrix operations.
+.vim_require <- function(package) {
+  if (!requireNamespace(package, quietly = TRUE)) stop("Install package: ", package)
+}
+.vim_integer <- function(x, name) {
+  if (length(x) != 1L || !is.finite(x) || x < 1 || x != floor(x) ||
+      x > .Machine$integer.max) stop(name, " must be a positive integer within R's integer range")
+}
+.vim_alpha <- function(alpha) {
+  if (length(alpha) != 1L || !is.finite(alpha) || alpha <= 0 || alpha >= 1)
+    stop("alpha must lie strictly between 0 and 1")
+}
+.vim_variables <- function(V, test_variable) {
+  if (!is.character(V) || !length(V) || anyNA(V) || anyDuplicated(V) ||
+      any(!nzchar(V)) || length(test_variable) != 1L || is.na(test_variable) ||
+      !test_variable %in% V) stop("V must contain distinct variable names, including test_variable")
+}
 
-# Function to compute zeta_hat via bootstrap (see Section D.1 in the Appendix)
-comp_zeta_hat = function(alphaV1, alphaV2,
-                                  betaV1, betaV2,
-                                  W_V1, W_V2,
-                                  K_V1, K_V2,
-                                  kernelMatrix, n_boot, alpha,
-                                  VIM_method, X_dim, n_MC){
-  
-  ### Input:
-  # alphaV1, alphaV2 - variables as defined in display S1 in the Appendix,
-  # betaV1, betaV2 - variables as defined in display S1 in the Appendix,
-  # W_V1, W_V2 - matrices as defined in display S3 in the Appendix,
-  # K_V1, K_V2 - kernal Gram matrices corresponding to subset of covariates V1 and V2 as defined in display S3 in the Appendix,
-  # kernelMatrix - kernal Gram matrix corresponding to full set of covariates X,
-  # n_boot - number of bootstrap samples,
-  # alpha - level of the test,
-  # VIM_method - variable importance measure that one wishes to compute ("LOCO" or "Shapley")
-  # X_dim - dimensionality of the covariates vector
-  # n_MC - number of covariates permutations used to approximate Shapley values 
-  
-  n <- nrow(kernelMatrix)
+# For coalition S, evaluation contribution i is
+# nu_hat_S(X_Si) K(.,X_i) + {psi_hat_i-nu_hat_S(X_Si)} kappa_hat_S(X_Si).
+# H contains conditional-embedding coefficients in the combined kernel basis:
+# training sections first, evaluation sections last. Each column is one
+# evaluation observation. Add nu_i K(., X_eval_i) to its embedding residual.
+.vim_coefficient <- function(alpha, beta, H) {
+  C <- sweep(H, 2L, as.numeric(beta), `*`)
+  n_eval <- length(alpha)
+  positions <- cbind(nrow(C) - n_eval + seq_len(n_eval), seq_len(n_eval))
+  C[positions] <- C[positions] + as.numeric(alpha)
+  C
+}
+
+.vim_bootstrap <- function(C, K, n_boot, batch_size) {
+  .vim_integer(n_boot, "n_boot"); .vim_integer(batch_size, "batch_size")
+  # C has one column per evaluation contribution; K is its kernel-basis Gram matrix.
+  # This computes the squared norm of sqrt(n_eval)(P_n^sharp-P_n)phi_hat.
+  # No nuisance estimation or permutation resampling occurs inside this function.
+  n <- ncol(C)
+  if (nrow(C) != nrow(K) || nrow(K) != ncol(K)) stop("Invalid bootstrap dimensions")
+
+  # Compute the inner products between evaluation contributions once.
+  # For bootstrap weights w, (Cw)' K (Cw) equals w' gram w.
+  gram <- crossprod(C, K %*% C)
   boot <- numeric(n_boot)
-  
-  # Weights are given as a difference of the empirical distribution of bootstrapped sample and the empirical distribution of the original sample.
-  wgt = matrix(c(rmultinom(n_boot,n,rep(1/n,n))-1) / n, nrow = n)
-  
-  ################################################################################
-  ##### Compute the squared RKHS norm of the bootstrap approximation of the Gaussian element - see Section D.1 in the Appendix
-  ################################################################################
-  
-  if (VIM_method == "LOCO"){
-    
-    ### Compute the squared RKHS norm of the bootstrap approximation of the Gaussian element 
-    ### (applied to the case of LOCO - see Section D.2 in the Appendix).
-    
-    # Compute betas_V tilde (see definition in Section D.1 in the Appendix)
-    betaV1tilde <- wgt * as.vector(betaV1)
-    betaV2tilde <- wgt * as.vector(betaV2)
-    
-    # Compute alphas tilde (see definition in Section D.1 in the Appendix)
-    alphaV1tilde <- wgt * as.vector(alphaV1)
-    alphaV2tilde <- wgt * as.vector(alphaV2)
-    
-    # Compute intermediate term for squared RKHS norm of the bootstrap approximation of the Gaussian element 
-    # (applied to the case of LOCO - see Section D.2 in the Appendix)
-    W_V1_K_V1_betaV1tilde <- W_V1 %*% K_V1 %*% betaV1tilde
-    W_V2_K_V2_betaV2tilde <- W_V2 %*% K_V2 %*% betaV2tilde
-    
-    termV1 <- alphaV1tilde + W_V1_K_V1_betaV1tilde
-    termV2 <- alphaV2tilde + W_V2_K_V2_betaV2tilde
-    term <- termV1 - termV2
-    
-    # Compute the squared RKHS norm of the bootstrap approximation of the Gaussian element 
-    # (applied to the case of LOCO - see Section D.2 in the Appendix)
-    result <- t(term) %*% kernelMatrix %*% term
-    
-  } else if (VIM_method == "Shapley"){
-    
-    ### Compute the squared RKHS norm of the bootstrap approximation of the Gaussian element 
-    ### (applied to the case of Shapley values - see Section D.4 in the Appendix).
-    
-    ### Compute betas_V tilde (see definition in Section D.1 in the Appendix)
-    alphaV1tilde <- c()
-    alphaV2tilde <- c()
-    betaV1tilde <- c()
-    betaV2tilde <- c()
-    
-    W_V1_K_V1_betaV1tilde <- c()
-    W_V2_K_V2_betaV2tilde <- c()
-    
-    for (k in 1:n_MC){
-      
-      ### Compute alphas_V tilde (see definition in Section D.1 in the Appendix)
-      alphaV1tilde[[k]] <- wgt * as.vector(alphaV1[[k]])
-      alphaV2tilde[[k]] <- wgt * as.vector(alphaV2[[k]])
-      
-      ### Compute betas_V tilde (see definition in Section D.1 in the Appendix)
-      betaV1tilde[[k]] <- wgt * as.vector(betaV1[[k]])
-      betaV2tilde[[k]] <- wgt * as.vector(betaV2[[k]])
-      
-      # Compute intermediate term for squared RKHS norm of the bootstrap approximation of the Gaussian element 
-      # (applied to the case of Shapley - see Section D.4 in the Appendix)
-      W_V1_K_V1_betaV1tilde[[k]] <- W_V1[[k]] %*% K_V1[[k]] %*% betaV1tilde[[k]]
-      W_V2_K_V2_betaV2tilde[[k]] <- W_V2[[k]] %*% K_V2[[k]] %*% betaV2tilde[[k]]
-      
-    }
-    
-    # Efficient computation of the squared RKHS norm of the bootstrap approximation of the Gaussian element 
-    # (to reduce the number of matrix multiplications) - see Section D.1 in the Appendix
-    sum_alphaV1tilde <- Reduce(`+`, alphaV1tilde) 
-    sum_alphaV2tilde <- Reduce(`+`, alphaV2tilde) 
-    
-    sum_W_V1_K_V1_betaV1tilde <- Reduce(`+`, W_V1_K_V1_betaV1tilde) 
-    sum_W_V2_K_V2_betaV2tilde <- Reduce(`+`, W_V2_K_V2_betaV2tilde)
-    
-    termV1 <- sum_alphaV1tilde + sum_W_V1_K_V1_betaV1tilde
-    termV2 <- sum_alphaV2tilde + sum_W_V2_K_V2_betaV2tilde
-    term <- termV1 - termV2
-    
-    result <- ( t(term) %*% kernelMatrix %*% term ) / (factorial(X_dim))^2
-    
+  for (start in seq.int(1L, n_boot, by = batch_size)) {
+    indices <- seq.int(start, min(n_boot, start + batch_size - 1L))
+    # These are P_n^*-P_n weights, not raw bootstrap counts. They sum to zero,
+    # eliminating the constant centering term in the fitted influence function.
+    weights <- (rmultinom(length(indices), n, rep(1 / n, n)) - 1) / n
+    # Columnwise quadratic forms give one squared norm per bootstrap draw.
+    # The factor n supplies the squared sqrt(n) scaling of the approximation.
+    boot[indices] <- pmax(0, n * colSums(weights * (gram %*% weights)))
   }
-  
-  boot <- diag(result) * n 
-  
-  # Compute the threshold estimate
-  zeta_hat <- quantile(boot, 1-alpha)
-  return(zeta_hat)
-  
+  boot
 }
 
+# Represent Shapley by signed weights on unique coalitions. Each exact
+# predecessor set S of size k has probability k!(d-k-1)!/d!=1/[d*choose(d-1,k)].
+# MC instead uses each sampled occurrence's weight 1/m. Combining repeated
+# coalitions preserves their frequencies while fitting each coalition only once.
+.vim_coalition_weights <- function(V, test_variable, VIM_method, n_MC) {
+  weights <- numeric()
+  key <- function(S) paste(sort(S), collapse = ",")
+  add <- function(S, value) {
+    name <- key(S); position <- match(name, names(weights))
+    if (is.na(position)) weights <<- c(weights, setNames(value, name))
+    else weights[position] <<- weights[position] + value
+  }
+  others <- setdiff(V, test_variable)
+  if (VIM_method == "LOCO") {
+    add(V, 1); add(others, -1)
+  } else {
+    if (length(n_MC) != 1L || is.na(n_MC) || n_MC <= 0) stop("Invalid n_MC")
+    if (is.infinite(n_MC) || n_MC == factorial(length(V))) {
+      # Both d! and Inf request exact Shapley via subset enumeration.
+      # The number of subsets grows exponentially with the dimension.
+      if (length(V) > 12L) stop("Exact Shapley is too large; use n_MC=40")
+      for (k in 0:length(others)) {
+        subsets <- if (k == 0L) list(character()) else combn(others, k, simplify = FALSE)
+        for (S in subsets) {
+          weight <- 1 / (length(V) * choose(length(others), k))
+          add(c(S, test_variable), weight); add(S, -weight)
+        }
+      }
+    } else {
+      .vim_integer(n_MC, "n_MC")
+      for (j in seq_len(n_MC)) {
+        permutation <- sample(V, length(V))
+        position <- match(test_variable, permutation)
+        S <- if (position == 1L) character() else permutation[seq_len(position - 1L)]
+        add(c(S, test_variable), 1 / n_MC); add(S, -1 / n_MC)
+      }
+    }
+  }
+  weights[abs(weights) > 1e-15]
+}
 
-# The main function to compute the test of zero-importance
-importance_test = function(V, test_variable, X_dim, n, n_sims, n_boot, alpha,
-                               n_MC, sigma, beta, alternative_type,
-                               VIM_method, nuisance_learner, sim_scenario){
-  
-  ### Inputs:
-  ## V - subset of covariates used for buiding permutations
-  ## test_variable - the covariate tested for variable importance (in our simulation study it is X1)
-  ## X_dim - dimensionality of the covariates vector
-  ## n - sample size
-  ## n_sim - number of simulations to compute the variable importance measure
-  ## n_boot - number of bootstrap samples,
-  ## alpha - level of the test,
-  ## n_MC - number of covariates permutations used to approximate Shapley values (n_MC = factorial(X_dim) computes the exact values)
-  ## sigma - correlatin between covariates
-  ## beta - coefficient of X1 (which is a covariate whose importance we are testing in the simulation study) 
-  # in the in the partially linear model generating tau (treatment effect). Parameter beta controls variable importance of X1.
-  ## alternative type - specifies form of tau, i.e. treatment effect function, and sets the alternative type (eithr "smooth" or "rough")
-  ## VIM_method - variable importance measure that one wishes to compute ("LOCO" or "Shapley")
-  ## nuisance_learner - chosen model to compute nuisance parameters ("ranger", "HAL" or "SL")
-  ## sim_scenario - sets the dimensionality of the covariates in a given set-up. We considered four set-ups:
-  # "reduced" (X_dim = 3), "regular" (X_dim = 5), "HD10" (X_dim = 10) and "HD" (X_dim = 20).
-  
-  
-  # Data frame for the output
-  res <- data.frame(matrix(nrow=1,ncol=2))
-  colnames(res) <- c("one_step_RKHSnorm_squared","zeta_hat")
-  
-  for(i in 1:n_sims){
-    
-    ################################################################################
-    ##### Simulate the data
-    ################################################################################
-    
+# Cholesky returns upper-triangular R with t(R)%*%R=A. Solve A x=rhs via two
+# triangular solves. Reuse the same factor for every right-hand side.
+.vim_solve <- function(R, rhs) backsolve(R, forwardsolve(t(R), rhs))
+
+# One block per covariate keeps each factor together in coalition fits.
+# Each factor is one coalition player. Distinct levels contribute one unit
+# to squared distance; levels are not treated as ordered numeric measurements.
+.vim_kernel_blocks <- function(X) {
+  lapply(X, function(column) {
+    if (!is.factor(column)) return(as.matrix(column))
+    outer(as.integer(column), seq_along(levels(column)), "==") / sqrt(2)
+  })
+}
+
+# One-step estimator of gamma_omega^K(P)=sum_S omega_S E[K(.,X)nu_P(S)(X_S)].
+# The empirical average uses evaluation observations only. An evaluation kernel
+# section may enter the representation without using that observation to fit a nuisance.
+# Simulated train/evaluation samples are generated independently; supplying data
+# instead uses the explicit split prepared by the empirical entry script.
+# Return squared norms, bootstrap critical values, p-values, and optional bands.
+# batch_size controls bootstrap memory. Random draws use the current RNG state.
+# Auto Shapley returns paired exact/MC rows for d<=6, and MC rows for d>6.
+# Shapley rows are labelled by replication and calculation.
+# VIM_method="all" shares fits for LOO, KOI and automatic Shapley calculations.
+# options(vim.num_threads=1L) sets the number of threads used by ranger.
+# data supplies a shared training/evaluation dataset without generating new draws.
+# band_grid supplies covariate rows for the simultaneous band in Section 3.3.
+importance_test <- function(V, test_variable, X_dim, n, n_sims, n_boot, alpha,
+                            n_MC, sigma, beta, alternative_type, VIM_method,
+                            nuisance_learner, sim_scenario,
+                            batch_size = 250L, train_fraction = 0.5, bandwidth = NULL,
+                            shapley_mode = "auto", data = NULL, band_grid = NULL) {
+  .vim_integer(n, "n"); .vim_integer(n_sims, "n_sims"); .vim_integer(n_boot, "n_boot")
+  .vim_integer(batch_size, "batch_size"); .vim_alpha(alpha)
+  .vim_variables(V, test_variable)
+  VIM_method <- match.arg(VIM_method, c("LOCO", "Shapley", "all"))
+  nuisance_learner <- match.arg(nuisance_learner, c("ranger", "HAL", "SL", "oracle"))
+  dimensions <- c(reduced = 3L, regular = 5L, HD10 = 10L, HD = 20L, empirical = 6L)
+  if (length(sim_scenario) != 1L || !sim_scenario %in% names(dimensions)) stop("Unknown sim_scenario")
+  if (length(X_dim) != 1L || !is.finite(X_dim) || X_dim != dimensions[[sim_scenario]])
+    stop("X_dim disagrees with sim_scenario")
+  covariates <- paste0("X", seq_len(X_dim))
+  if (!is.null(band_grid)) {
+    if (!(is.matrix(band_grid) || is.data.frame(band_grid)) || !nrow(band_grid) ||
+        anyDuplicated(colnames(band_grid)) || !setequal(colnames(band_grid), covariates))
+      stop("band_grid must have one column for each covariate and at least one row")
+    band_grid <- as.data.frame(band_grid[, covariates, drop=FALSE])
+    valid_grid <- vapply(band_grid, function(column) {
+      if (is.factor(column)) return(sim_scenario == "empirical" && !anyNA(column))
+      is.numeric(column) && all(is.finite(column))
+    }, logical(1))
+    if (!all(valid_grid)) stop("Invalid band_grid covariates")
+  }
+  if (n < 4L || !all(V %in% covariates)) stop("Invalid sample size or coalition names")
+  if (VIM_method %in% c("Shapley", "all") && !setequal(V, covariates)) stop("Shapley/all requires V to contain all covariates")
+  if (length(sigma) != 1L || !is.finite(sigma) || sigma <= -1 / (X_dim - 1) || sigma >= 1)
+    stop("sigma must lie in (-1/(X_dim-1),1)")
+  if (length(beta) != 1L || !is.finite(beta)) stop("beta must be finite")
+  alternative_type <- match.arg(alternative_type, c("smooth", "rough"))
+  if (sim_scenario == "empirical" && (is.null(data) || nuisance_learner == "oracle"))
+    stop("The empirical setup requires supplied data and a fitted nuisance learner")
+  if (is.null(data) && !is.function(get0("sim.data", mode = "function"))) stop("Source sim_data.R before calling importance_test()")
+  if (nuisance_learner == "oracle" && !is.function(get0("sim_nuisance", mode = "function")))
+    stop("Source sim_data.R to use the oracle nuisance learner")
+  .vim_require("KRLS")
+  # Small dimensions support paired exact/MC comparisons on each dataset.
+  calculations <- "LOCO"
+  if (VIM_method %in% c("Shapley", "all")) {
+    shapley_mode <- match.arg(shapley_mode, c("auto", "exact", "MC"))
+    calculations <- if (shapley_mode == "auto") {
+      if (X_dim <= 6L) c("exact", "MC") else "MC"
+    } else shapley_mode
+    if ("exact" %in% calculations && X_dim > 12L)
+      stop("Exact Shapley is too large; use shapley_mode='MC'")
+    if ("MC" %in% calculations) {
+      .vim_integer(n_MC, "n_MC")
+      if (n_MC == factorial(X_dim))
+        stop("Choose n_MC different from X_dim! to distinguish MC from exact calculation")
+    }
+  }
+
+  if (VIM_method == "all") calculations <- c("LOO", "KOI", calculations)
+
+  if (length(train_fraction) != 1L || !is.finite(train_fraction) ||
+      train_fraction <= 0 || train_fraction >= 1) stop("train_fraction must lie in (0,1)")
+  n_train <- floor(n * train_fraction)
+  n_eval <- n - n_train
+  if (n_train < 4L || n_eval < 2L) stop("Need at least 4 training and 2 evaluation observations")
+  if (!is.null(bandwidth) && (length(bandwidth) != 1L || !is.finite(bandwidth) || bandwidth <= 0))
+    stop("bandwidth must be positive, or NULL for the training median heuristic")
+
+  # For empirical analysis, supply the training and evaluation samples directly.
+  # Data are supplied for one replication; their order defines the outer split.
+  if (!is.null(data)) {
+    if (n_sims != 1L || !is.list(data) || !all(c("train", "evaluation") %in% names(data)))
+      stop("data must contain train/evaluation samples for a single replication")
+    for (part in c("train", "evaluation")) {
+      sample <- data[[part]]
+      size <- if (part == "train") n_train else n_eval
+      if (!is.data.frame(sample$X) || nrow(sample$X) != size ||
+          !identical(names(sample$X), covariates) ||
+          length(sample$Y) != size || length(sample$A) != size ||
+          any(!is.finite(sample$Y)) ||
+          any(!sample$A %in% c(0, 1))) stop("Invalid supplied ", part, " sample")
+      valid_columns <- vapply(sample$X, function(column) {
+        if (is.factor(column))
+          return(sim_scenario == "empirical" && nuisance_learner == "ranger" && !anyNA(column))
+        is.numeric(column) && all(is.finite(column))
+      }, logical(1))
+      if (!all(valid_columns)) stop("Invalid supplied ", part, " covariates")
+    }
+  }
+
+  # Section 4: fixed, scenario-specific KRR penalties evaluated at n_train.
+  # The finite-sample matrix convention is K_train + lambda*I, not n_train*lambda*I.
+  # This applies to the CATE fit and each nonempty proper coalition regression.
+  lambda <- if (sim_scenario == "HD10") log(n_train)^2 / sqrt(n_train) else sqrt(log(n_train) / n_train)
+  n_calculations <- length(calculations)
+  res <- data.frame(one_step_RKHSnorm_squared = numeric(n_sims*n_calculations),
+                    zeta_hat = numeric(n_sims*n_calculations))
+  if (VIM_method %in% c("Shapley", "all")) {
+    res$replication <- rep(seq_len(n_sims), each=n_calculations)
+    res$calculation <- rep(calculations, times=n_sims)
+    if (VIM_method == "all")
+      res$method <- ifelse(res$calculation %in% c("exact", "MC"),
+                           paste0("Shapley_", res$calculation), res$calculation)
+  }
+  bandwidths <- numeric(n_sims)
+  if (!is.null(band_grid)) {
+    bands <- vector("list", nrow(res))
+    band_methods <- if (VIM_method == "LOCO") {
+      if (length(V) == 1L) "KOI" else if (setequal(V, covariates)) "LOO" else "LOCO"
+    } else {
+      ifelse(calculations %in% c("exact", "MC"), paste0("Shapley_", calculations), calculations)
+    }
+  }
+  for (i in seq_len(n_sims)) {
     start_time <- Sys.time()
-    
-    # Simulate dataset A (used for cross-fitting)
-    dt_setA <- sim.data(n=n/2, sigma=sigma, beta=beta, alternative_type=alternative_type, sim_scenario=sim_scenario)
-    X_setA <- dt_setA$X
-    A_setA <- dt_setA$A
-    Y_setA <- dt_setA$Y
-    tau_setA <- dt_setA$tau
-    
-    # Simulate dataset B (used for cross-fitting)
-    dt_setB <- sim.data(n=n/2, sigma=sigma, beta=beta, alternative_type=alternative_type, sim_scenario=sim_scenario)
-    X_setB <- dt_setB$X
-    A_setB <- dt_setB$A
-    Y_setB <- dt_setB$Y
-    tau_setB <- dt_setB$tau
-    
-    # Combine datasets
-    X <- rbind(X_setA, X_setB)
-    A <- c(A_setA, A_setB)
-    Y <- c(Y_setA, Y_setB)
-    
-    # Choose the bandwidth for the kernel based on the "median heuristic"
-    bandwidth <- median(dist(X)^2)/2
-    
-    if (VIM_method=="LOCO"){
-      
-      ### Compute LOCO variable importance measure
-      # Define the subsets of covariates V1 and V2
-      V1 <- V
-      if (length(V1)>1){
-        V2 <- V1[!V1==test_variable]
-      } else {
-        V2 <- NULL
-      }
-      
-      V1_setA <- X_setA[names(X_setA) %in% V1]
-      V2_setA <- X_setA[names(X_setA) %in% V2]
-      V1_setB <- X_setB[names(X_setB) %in% V1]
-      V2_setB <- X_setB[names(X_setB) %in% V2]
-      
-      V1_vars <- rbind(V1_setA, V1_setB)
-      V2_vars <- rbind(V2_setA, V2_setB)
-      
-      # Compute the Gram matrices for kernels K_V1 and K_V2 (for the subset of covariates V1 and V2)
-      # and for the kernelMarnix - Gram matrix for the kernel for the full vector of covariates X
-      kernelMatrix <- KRLS::gausskernel(X,sigma=bandwidth)
-      kernelMatrixV1 <- KRLS::gausskernel(V1_vars,sigma=bandwidth)
-      if(!identical(V2,NULL)){
-        kernelMatrixV2 <- KRLS::gausskernel(V2_vars,sigma=bandwidth)
-      } else {
-        kernelMatrixV2 <- matrix(1,n,n)
-      }
-      
-      ################################################################################
-      ##### Compute nuisance parameters and pseudooutcome psi (as defined in Theorem 1 in the paper)
-      ################################################################################
-      
-      nuisance_parameters_setA <- comp_nuisance_params(Y=Y_setB,A=A_setB,X=X_setB,newX=X_setA,V1=V1,V2=V2,nuisance_learner=nuisance_learner)
-      nuisance_parameters_setB <- comp_nuisance_params(Y=Y_setA,A=A_setA,X=X_setA,newX=X_setB,V1=V1,V2=V2,nuisance_learner=nuisance_learner)
-      
-      # Compute the propensity scores and outcome predictions in the dataset A
-      gn_setA <- nuisance_parameters_setA$gn
-      Q1n_setA <- nuisance_parameters_setA$Q1n
-      Q0n_setA <- nuisance_parameters_setA$Q0n
-      
-      # Compute the propensity scores and outcome predictions in the dataset B
-      gn_setB <- nuisance_parameters_setB$gn
-      Q1n_setB <- nuisance_parameters_setB$Q1n
-      Q0n_setB <- nuisance_parameters_setB$Q0n
-      
-      gn <- c(gn_setA, gn_setB)
-      Q1n <- c(Q1n_setA, Q1n_setB)
-      Q0n <- c(Q0n_setA, Q0n_setB)
-      
-      ### Compute pseudooutcomes for CATE computation (psi as defined in Theorem 1 in the paper)
-      psi <- A/gn * (Y - Q1n) - (1-A)/(1-gn) * (Y - Q0n) + Q1n - Q0n
-      
-      ################################################################################
-      # Compute kappa (kappa as defined in Theorem 1 in the paper)
-      ################################################################################
-      
-      # Construct the outcomes for the kernel ridge regression
-      KRR_outcome_V1 <- kernelMatrixV1 %*% rep(1/n,n)
-      KRR_outcome_V2 <- kernelMatrixV2 %*% rep(1/n,n)
-      
-      # Compute matrix W_V1 (defined in display S3 in the Appendix) using kernel ridge regression (KRR) unless V1 is full vector of covariates 
-      # (in this case the estimator simplifies and there is no need to perform KRR)
-      if(!setequal(V1,names(X))){
-      
-        # Compute matrix W_V1 using lambda obtained from kernel ridge regression (KRR)
-        # It is advised to compute penalization parameter lambda using cross-validation, however for computational reasons we set lambda fixed 
-        K_V1 <- kernelMatrixV1
-        W_V1 <- chol2inv(chol((K_V1 + sqrt(log(n)/n) * diag(rep(1,n)))))
+    train <- if (is.null(data)) sim.data(n_train, sigma, beta, alternative_type, sim_scenario) else data$train
+    evaluation <- if (is.null(data)) sim.data(n_eval, sigma, beta, alternative_type, sim_scenario) else data$evaluation
+    X <- rbind(train$X, evaluation$X)
+    kernel_blocks <- .vim_kernel_blocks(X)
+    basis <- do.call(cbind, kernel_blocks)
+    tr <- seq_len(n_train)
+    ev <- n_train + seq_len(n_eval)
+    # KRLS uses K(x,x')=exp(-||x-x'||^2/bw). One training-selected bw is
+    # shared by the embedding kernel and its restrictions to coalition covariates.
+    bw <- if (is.null(bandwidth)) median(dist(basis[tr, , drop=FALSE])^2) / 2 else bandwidth
+    if (!is.finite(bw) || bw <= 0) stop("Invalid kernel bandwidth")
+    bandwidths[i] <- bw
 
-      } else {
-        
-        K_V1 <- diag(rep(1,n))
-        W_V1 <- diag(rep(1,n))
-        
-      }
-      
-      # Compute matrix W_V2 (defined in display S3 in the Appendix) using kernel ridge regression (KRR) unless V2 is empty vector of covariates
-      # (in this case the estimator simplifies and no need to perform KRR)
-      if(!identical(V2,NULL)){
-        
-        # Compute matrix W_V2 using lambda obtained from kernel ridge regression (KRR)
-        # It is advised to compute penalization parameter lambda using cross-validation, however for computational reasons we set lambda fixed
-        K_V2 <- kernelMatrixV2
-        W_V2 <- chol2inv(chol((K_V2 + sqrt(log(n)/n) * diag(rep(1,n)))))
+    if (nuisance_learner == "oracle") {
+      # Oracle replaces only g and mu; CATE and coalition regressions are still estimated.
+      pred_train <- sim_nuisance(train$X, beta, alternative_type, sim_scenario)
+      pred_eval <- sim_nuisance(evaluation$X, beta, alternative_type, sim_scenario)
+    } else {
+      # Twofold cross-fitting occurs inside training only. The two contiguous
+      # folds preserve row order; simulation rows and the empirical training
+      # sample are already randomly ordered.
+      first <- seq_len(floor(n_train / 2))
+      second <- setdiff(seq_len(n_train), first)
+      pred_first <- comp_nuisance_params(train$Y[second], train$A[second],
+        train$X[second, , drop=FALSE], train$X[first, , drop=FALSE], nuisance_learner)
+      pred_second <- comp_nuisance_params(train$Y[first], train$A[first],
+        train$X[first, , drop=FALSE], train$X[second, , drop=FALSE], nuisance_learner)
+      pred_train <- Map(c, pred_first, pred_second)
 
-      } else {
-        
-        K_V2 <- kernelMatrixV2
-        W_V2 <- diag(rep(1,n))/n
-        
-      }
-      
-      ################################################################################
-      ##### Compute the plug-in estimators for the nuisance parameters nuV1 and nuV2 using KRR
-      ################################################################################
-      
-      # Compute matrix CATE function tau_n using kernel ridge regression (KRR)
-      # It is advised to compute penalization parameter lambda using cross-validation, however for computational reasons we set lambda fixed 
-      M <-  chol2inv(chol((kernelMatrix + sqrt(log(n)/n) * diag(rep(1,n)))))
-
-      # Compute CATE function (which will be then regressed on V to obtain nuV1 and nuV2)
-      tau_n <- kernelMatrix %*% M %*% psi
-      
-      ### Recompute the outcome predictions to be compatible with tau_n
-      Q0n_new <- Q0n
-      Q1n_new <- Q0n + tau_n
-      
-      ### Recompute pseudooutcome for CATE computation to be compatible with tau_n
-      psi_new <- A/gn * (Y - Q1n_new) - (1-A)/(1-gn) * (Y - Q0n_new) + Q1n_new - Q0n_new
-      
-      # Compute the plug-in estimator for the nuisance paramenter nuV1 using KRR
-      nuV1 <- K_V1 %*% W_V1 %*% kernelMatrix %*% M %*% psi_new
-      
-      # Compute kernel ridge regression unless V2 is empty vector of covariates 
-      # (in this case the estimator simplifies and no need to perform KRR)
-      if(!identical(V2,NULL)){
-        nuV2 <- K_V2 %*% W_V2 %*% kernelMatrix %*% M %*% psi_new
-      } else {
-        nuV2 <- rep(mean(psi_new), length(psi_new))
-      }
-      
-      # Compute betas (as defined in display S1 in the Appendix)
-      betaV1 <- psi_new - nuV1
-      betaV2 <- psi_new - nuV2
-      
-      # Compute alphas (as defined in display S1 in the Appendix)
-      alphaV1 <- nuV1
-      alphaV2 <- nuV2
-      
-      ################################################################################
-      ##### Compute the squared RKHS norm of the one-step estimator (see display S4 in the Appendix)
-      ################################################################################
-      
-      # Compute the RKHS norm of the one-step estimator
-      one_step_RKHSnorm_squared0 <- as.numeric(comp_one_step_RKHSnorm_squared(alphaV1=alphaV1, alphaV2=alphaV2,
-                                                                              betaV1=betaV1, betaV2=betaV2,
-                                                                              W_V1=W_V1, W_V2=W_V2, 
-                                                                              K_V1=K_V1, K_V2=K_V2,
-                                                                              kernelMatrix=kernelMatrix,
-                                                                              VIM_method=VIM_method, 
-                                                                              X_dim=X_dim, n_MC=n_MC))
-      
-      ################################################################################
-      ##### Compute the threshold zeta using bootstrap (see Section D1 in the Appendix)
-      ################################################################################
-      
-      # Compute the threshold estimate using bootstrap
-      zeta_hat0 <- as.numeric(comp_zeta_hat(alphaV1=alphaV1, alphaV2=alphaV2,
-                                                    betaV1=betaV1, betaV2=betaV2,
-                                                    W_V1=W_V1, W_V2=W_V2,
-                                                    K_V1=K_V1, K_V2=K_V2,
-                                                    kernelMatrix=kernelMatrix,
-                                                    n_boot=n_boot, alpha=alpha,
-                                                    VIM_method=VIM_method,
-                                                    X_dim=X_dim, n_MC=n_MC))
-      
-    } else if (VIM_method=="Shapley"){
-      
-      ### Compute Shapley variable importance measure
-      
-      # Compute the permutations of the covariates
-      my_list <- sample_permutations(V=V,n_MC=n_MC,test_variable=test_variable)
-      
-      V1_list <- my_list$V1_list
-      V2_list <- my_list$V2_list
-      
-      alphaV1_list <- c()
-      alphaV2_list <- c()
-      
-      betaV1_list <- c()
-      betaV2_list <- c()
-      
-      K_V1_list <- c()
-      K_V2_list <- c()
-      
-      W_V1_list <- c()
-      W_V2_list <- c()
-      
-      for (j in 1:n_MC){
-        
-        V1 <- V1_list[[j]]
-        V2 <- V2_list[[j]]
-        
-        V1_setA <- X_setA[names(X_setA) %in% V1]
-        V2_setA <- X_setA[names(X_setA) %in% V2]
-        V1_setB <- X_setB[names(X_setB) %in% V1]
-        V2_setB <- X_setB[names(X_setB) %in% V2]
-        
-        V1_vars <- rbind(V1_setA, V1_setB)
-        V2_vars <- rbind(V2_setA, V2_setB)
-        
-        # Compute the Gram matrices for kernels K_V1 and K_V2 (for the subset of covariates V1 and V2)
-        # and for the kernelMarnix - Gram matrix for the kernel for the full vector of covariates X
-        kernelMatrix <- KRLS::gausskernel(X,sigma=bandwidth)
-        kernelMatrixV1 <- KRLS::gausskernel(V1_vars,sigma=bandwidth)
-        if(!identical(V2,NULL)){
-          kernelMatrixV2 <- KRLS::gausskernel(V2_vars,sigma=bandwidth)
-        } else {
-          kernelMatrixV2 <- matrix(1,n,n)
-        }
-        
-        ################################################################################
-        ##### Compute nuisance parameters and pseudooutcome psi (as defined in Theorem 1 in the paper)
-        ################################################################################
-        
-        nuisance_parameters_setA <- comp_nuisance_params(Y=Y_setB,A=A_setB,X=X_setB,newX=X_setA,V1=V1,V2=V2,nuisance_learner=nuisance_learner)
-        nuisance_parameters_setB <- comp_nuisance_params(Y=Y_setA,A=A_setA,X=X_setA,newX=X_setB,V1=V1,V2=V2,nuisance_learner=nuisance_learner)
-        
-        # Compute the propensity scores and outcome predictions in the dataset A
-        gn_setA <- nuisance_parameters_setA$gn
-        Q1n_setA <- nuisance_parameters_setA$Q1n
-        Q0n_setA <- nuisance_parameters_setA$Q0n
-        
-        # Compute the propensity scores and outcome predictions in the dataset B
-        gn_setB <- nuisance_parameters_setB$gn
-        Q1n_setB <- nuisance_parameters_setB$Q1n
-        Q0n_setB <- nuisance_parameters_setB$Q0n
-        
-        gn <- c(gn_setA, gn_setB)
-        Q1n <- c(Q1n_setA, Q1n_setB)
-        Q0n <- c(Q0n_setA, Q0n_setB)
-        
-        ### Compute pseudooutcomes for CATE computation (psi as defined in Theorem 1 in the paper)
-        psi <- A/gn * (Y - Q1n) - (1-A)/(1-gn) * (Y - Q0n) + Q1n - Q0n
-        
-        ################################################################################
-        # Compute kappa (kappa as defined in Theorem 1 in the paper)
-        ################################################################################
-        
-        # Construct the outcomes for the kernel ridge regression
-        KRR_outcome_V1 <- kernelMatrixV1 %*% rep(1/n,n)
-        KRR_outcome_V2 <- kernelMatrixV2 %*% rep(1/n,n)
-        
-        # Compute matrix W_V1 (defined in display S3 in the Appendix) using kernel ridge regression (KRR) unless V1 is full vector of covariates 
-        # (in this case the estimator simplifies and there is no need to perform KRR)
-        if(!setequal(V1,names(X))){
-          
-          # Compute matrix W_V1 using lambda obtained from kernel ridge regression (KRR)
-          # It is advised to compute lambda using cross-validation, however for computational reasons we set lambda fixed  
-          K_V1 <- kernelMatrixV1
-          W_V1 <- chol2inv(chol((K_V1 + sqrt(log(n)/n) * diag(rep(1,n)))))
-
-        } else {
-          
-          K_V1 <- diag(rep(1,n))
-          W_V1 <- diag(rep(1,n))
-          
-        }
-        
-        # Compute matrix W_V2 (defined in display S3 in the Appendix) using kernel ridge regression (KRR) unless V2 is empty vector of covariates
-        # (in this case the estimator simplifies and no need to perform KRR)
-        if(!identical(V2,NULL)){
-          
-          # Compute matrix W_V2 using lambda obtained from kernel ridge regression (KRR)
-          # It is advised to compute lambda using cross-validation, however for computational reasons we set lambda fixed 
-          K_V2 <- kernelMatrixV2
-          W_V2 <- chol2inv(chol((K_V2 + sqrt(log(n)/n) * diag(rep(1,n)))))
-
-        } else {
-          
-          K_V2 <- kernelMatrixV2
-          W_V2 <- diag(rep(1,n))/n
-          
-        }
-        
-        ################################################################################
-        ##### Compute the plug-in estimators for the nuisance parameters nuV1 and nuV2 using KRR
-        ################################################################################
-
-        # Compute CATE function tau_n using kernel ridge regression (KRR)
-        # It is advised to compute lambda using cross-validation, however for computational reasons we set lambda fixed 
-        M <-  chol2inv(chol((kernelMatrix + sqrt(log(n)/n) * diag(rep(1,n)))))
-
-        # Compute CATE function (which will be then regressed on V to obtain nuV1 and nuV2)
-        tau_n <- kernelMatrix %*% M %*% psi
-        
-        ### Recompute the outcome predictions to be compatible with tau_n
-        Q0n_new <- Q0n
-        Q1n_new <- Q0n + tau_n
-        
-        ### Recompute pseudooutcome for CATE computation to be compatible with tau_n
-        psi_new <- A/gn * (Y - Q1n_new) - (1-A)/(1-gn) * (Y - Q0n_new) + Q1n_new - Q0n_new
-        
-        # Compute the plug-in estimator for the nuisance paramenter nuV1 using KRR
-        nuV1 <- K_V1 %*% W_V1 %*% kernelMatrix %*% M %*% psi_new
-        
-        # Compute kernel ridge regression unless V2 is empty vector of covariates 
-        # (in this case the estimator simplifies and no need to perform KRR)
-        if(!identical(V2,NULL)){
-          nuV2 <- K_V2 %*% W_V2 %*% kernelMatrix %*% M %*% psi_new
-        } else {
-          nuV2 <- rep(mean(psi_new), length(psi_new))
-        }
-        
-        # Compute betas (as defined in display S1 in the Appendix)
-        betaV1 <- psi_new - nuV1
-        betaV2 <- psi_new - nuV2
-        
-        # Compute alphas (as defined in display S1 in the Appendix)
-        alphaV1 <- nuV1
-        alphaV2 <- nuV2
-        
-        # Save computed objects in a list
-        alphaV1_list[[j]] <- alphaV1
-        alphaV2_list[[j]] <- alphaV2
-        betaV1_list[[j]] <- betaV1
-        betaV2_list[[j]] <- betaV2
-        K_V1_list[[j]] <- K_V1
-        K_V2_list[[j]] <- K_V2
-        W_V1_list[[j]] <- W_V1
-        W_V2_list[[j]] <- W_V2
-      
+      # Fit on the full training sample for predictions on the evaluation sample.
+      pred_eval <- comp_nuisance_params(train$Y, train$A, train$X,
+                                      evaluation$X, nuisance_learner)
     }
-    
-    ################################################################################
-    ##### Compute the squared RKHS norm of the one-step estimator (see display S4 in the Appendix)
-    ################################################################################
-    
-    # Compute the RKHS norm of the one-step estimator
-    one_step_RKHSnorm_squared0 <- as.numeric(comp_one_step_RKHSnorm_squared(alphaV1=alphaV1_list, alphaV2=alphaV2_list,
-                                                                            betaV1=betaV1_list, betaV2=betaV2_list,
-                                                                            W_V1=W_V1_list, W_V2=W_V2_list,
-                                                                            K_V1=K_V1_list, K_V2=K_V2_list,
-                                                                            kernelMatrix=kernelMatrix,
-                                                                            VIM_method=VIM_method,
-                                                                            X_dim=X_dim, n_MC=n_MC))
-    
-    ################################################################################
-    ##### Compute the threshold zeta using bootstrap (see Section D1 in the Appendix)
-    ################################################################################
-    
-    # Compute the threshold estimate using bootstrap
-    zeta_hat0 <- as.numeric(comp_zeta_hat(alphaV1=alphaV1_list, alphaV2=alphaV2_list,
-                                                  betaV1=betaV1_list, betaV2=betaV2_list,
-                                                  W_V1=W_V1_list, W_V2=W_V2_list,
-                                                  K_V1=K_V1_list, K_V2=K_V2_list,
-                                                  kernelMatrix=kernelMatrix,
-                                                  n_boot=n_boot, alpha=alpha,
-                                                  VIM_method=VIM_method,
-                                                  X_dim=X_dim, n_MC=n_MC))
-      
+    psi_train <- .vim_pseudo_outcome(train$Y, train$A, pred_train)
+    psi_eval <- .vim_pseudo_outcome(evaluation$Y, evaluation$A, pred_eval)
+
+    # Fit the CATE by KRR on the pooled, cross-fitted training pseudo-outcomes.
+    # Combined kernel basis permits inner products between training-supported
+    # conditional embeddings and kernel sections at evaluation observations.
+    K <- KRLS::gausskernel(basis, sigma=bw)
+    if (!is.null(band_grid)) {
+      # Evaluate the same Gaussian kernel between grid points and basis rows.
+      grid <- band_grid
+      for (variable in covariates) {
+        if (is.factor(X[[variable]])) {
+          grid[[variable]] <- factor(as.character(grid[[variable]]), levels=levels(X[[variable]]))
+          if (anyNA(grid[[variable]])) stop("Unknown level in band_grid for ", variable)
+        } else if (!is.numeric(grid[[variable]])) {
+          stop("band_grid must be numeric for ", variable)
+        }
+      }
+      grid_basis <- do.call(cbind, .vim_kernel_blocks(grid))
+      squared_distances <- outer(rowSums(grid_basis^2), rowSums(basis^2), "+") -
+        2 * tcrossprod(grid_basis, basis)
+      grid_kernel <- exp(-pmax(squared_distances, 0) / bw)
     }
-    
-    # Store the estimates 
-    res0 <- c(one_step_RKHSnorm_squared0, zeta_hat0)
-    res[i,] <- res0
-    
-    end_time <- Sys.time()
-    cat(end_time - start_time, n,i,"\n")
-    
+    K_train <- K[tr, tr, drop=FALSE]
+    cate_coef <- .vim_solve(.vim_ridge_factor(K_train, lambda), psi_train)
+    tau_train <- as.numeric(K_train %*% cate_coef)
+    tau_eval <- as.numeric(K[ev, tr, drop=FALSE] %*% cate_coef)
+
+    # LOO: full minus leave-one-out; KOI: singleton minus empty coalition.
+    # Shapley: signed averages of CATE contrasts, not variance/error reductions.
+    # Compute each distinct coalition once, sharing all fits between exact/MC.
+    weight_sets <- lapply(calculations, function(calculation) {
+      if (calculation == "LOO")
+        return(.vim_coalition_weights(covariates, test_variable, "LOCO", n_MC))
+      if (calculation == "KOI")
+        return(.vim_coalition_weights(test_variable, test_variable, "LOCO", n_MC))
+      .vim_coalition_weights(V, test_variable,
+        if (VIM_method == "all") "Shapley" else VIM_method,
+        if (calculation == "exact") Inf else n_MC)
+    })
+    coalitions <- unique(unlist(lapply(weight_sets, names), use.names=FALSE))
+    operators <- lapply(calculations, function(x) matrix(0, n, n_eval))
+    for (coalition in coalitions) {
+      S <- if (coalition == "") character() else
+        strsplit(coalition, ",", fixed=TRUE)[[1L]]
+      H <- matrix(0, n, n_eval)
+      if (!length(S)) {
+        # Unconditional projections use training means, evaluated as constants.
+        nu <- rep(mean(tau_train), n_eval)
+        H[tr, ] <- 1 / n_train
+      } else if (setequal(S, covariates)) {
+        # Full conditioning gives the exact section at each evaluation point.
+        nu <- tau_eval
+        H[cbind(ev, seq_len(n_eval))] <- 1
+      } else {
+        KV <- KRLS::gausskernel(do.call(cbind, kernel_blocks[S]), sigma=bw)
+        # Column i represents kappa_hat_S(X_eval_Si) in the training basis.
+        H[tr, ] <- .vim_solve(.vim_ridge_factor(KV[tr, tr, drop=FALSE], lambda),
+                               KV[tr, ev, drop=FALSE])
+        nu <- as.numeric(crossprod(H[tr, , drop=FALSE], tau_train))
+      }
+      contribution <- .vim_coefficient(nu, psi_eval - nu, H)
+      for (k in seq_along(calculations)) {
+        position <- match(coalition, names(weight_sets[[k]]))
+        if (!is.na(position))
+          operators[[k]] <- operators[[k]] + weight_sets[[k]][position] * contribution
+      }
+    }
+    # Average only evaluation contributions. The kernel basis size is not the
+    # effective sample size for either the statistic or its bootstrap.
+    for (k in seq_along(calculations)) {
+      C <- operators[[k]]
+      row <- (i-1L)*n_calculations + k
+      term <- rowSums(C) / n_eval
+      res$one_step_RKHSnorm_squared[row] <- max(0, sum(term * as.numeric(K %*% term)))
+      bootstrap <- .vim_bootstrap(C, K, n_boot, batch_size)
+      res$zeta_hat[row] <- unname(quantile(bootstrap, 1-alpha))
+      # Plus-one Monte Carlo p-value. The test itself uses the empirical
+      # quantile (R's default type 7), so p<alpha and the cutoff rule need not
+      # agree exactly for finite, particularly small, numbers of bootstrap draws.
+      res$p_value[row] <- (1 + sum(bootstrap >= n_eval * res$one_step_RKHSnorm_squared[row])) / (n_boot + 1)
+      if (!is.null(band_grid)) {
+        center <- as.numeric(grid_kernel %*% term)
+        # Section 3.3 uses sup_x K(x,x) = 1 for this Gaussian kernel.
+        radius <- sqrt(res$zeta_hat[row] / n_eval)
+        bands[[row]] <- data.frame(replication=i, method=band_methods[k], band_grid,
+          estimate=center, lower=center-radius, upper=center+radius, radius=radius)
+      }
+    }
+    message(sprintf("  Replication %d/%d completed in %.1f seconds.",
+                    i, n_sims, as.numeric(difftime(Sys.time(), start_time, units="secs"))))
   }
-  return(res)
+  attr(res, "lambda") <- lambda
+  attr(res, "n_train") <- n_train
+  attr(res, "n_eval") <- n_eval
+  attr(res, "bandwidth") <- bandwidths
+  attr(res, "construction") <- "independent_training_evaluation"
+  if (!is.null(band_grid)) attr(res, "confidence_band") <- do.call(rbind, bands)
+  res
 }
+
+# Doubly robust pseudo-outcome using predictions fitted without these outcomes.
+.vim_pseudo_outcome <- function(Y, A, predictions) {
+  g <- predictions$gn
+  if (any(g <= 0 | g >= 1)) stop("Propensity predictions must be strictly between 0 and 1")
+  predictions$Q1n - predictions$Q0n + A/g * (Y-predictions$Q1n) -
+    (1-A)/(1-g) * (Y-predictions$Q0n)
+}
+
+# Factor a ridge system without forming its inverse.
+.vim_ridge_factor <- function(K, lambda) {
+  diag(K) <- diag(K) + lambda
+  chol(K)
+}
+
+# Build the grid of simulation configurations.
+
+simulation_grid <- function(sim_scenario, n, sigma, beta, alternative_type,
+                            train_fraction, test_variable) {
+  if (length(train_fraction) != 1L || !is.finite(train_fraction) ||
+      train_fraction <= 0 || train_fraction >= 1) stop("train_fraction must be in (0,1)")
+  dimensions <- c(regular=5L, HD10=10L, reduced=3L)
+  grid <- expand.grid(sim_scenario=sim_scenario, n=n, sigma=sigma, beta=beta,
+                      alternative_type=alternative_type, stringsAsFactors=FALSE)
+  # The smooth and rough data-generating processes coincide at beta = 0.
+  grid <- subset(grid, beta != 0 | alternative_type != "rough")
+  grid$X_dim <- unname(dimensions[grid$sim_scenario])
+  if (!nrow(grid) || anyDuplicated(grid) || anyNA(grid$X_dim) ||
+      any(!grid$alternative_type %in% c("smooth", "rough")) ||
+      any(!is.finite(grid$beta)) || any(!is.finite(grid$sigma)) ||
+      any(grid$sigma <= -1 / (grid$X_dim-1) | grid$sigma >= 1)) stop("Check the simulation grid")
+  for (size in grid$n) .vim_integer(size, "n")
+  grid$n_train <- floor(grid$n * train_fraction)
+  grid$n_eval <- grid$n - grid$n_train
+  if (any(grid$n_train < 4L | grid$n_eval < 2L)) stop("Sample sizes are too small")
+  .vim_variables(paste0("X", seq_len(min(grid$X_dim))), test_variable)
+  grid$config_id <- with(grid,
+    paste0(sim_scenario, "_n", n, "_sigma", sigma, "_beta", beta, "_", alternative_type))
+  if (anyDuplicated(grid$config_id)) stop("Configuration filenames must be unique")
+  rownames(grid) <- NULL
+  grid
+}
+
+# Write the complete result file before making it visible.
+save_run_file <- function(value, path) {
+  temporary <- tempfile(tmpdir=dirname(path))
+  on.exit(unlink(temporary))
+  saveRDS(value, temporary)
+  if (file.exists(path) || !file.rename(temporary, path)) stop("Cannot save a new file at ", path)
+}
+

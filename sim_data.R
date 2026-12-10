@@ -1,134 +1,34 @@
+# Simulation data: uniform marginal covariates joined by an exchangeable
+# Gaussian copula. sigma is the latent Gaussian correlation parameter.
+# n is the size of one supplied sample, not the combined training/evaluation size.
+# regular: 5 covariates; HD10: 10; reduced: 3 (an additional illustration).
 
-################################################################################
-### Simulations scenarios for the simulation study for the paper 
-### "Inference on local variable measures for heterogeneous treatment effects"
-################################################################################
+# Sections 4.1--4.2: g(x)=expit(-0.4*x1+0.1*x1*x2),
+# mu_0(x)=x1*x2+2*x2^2-x1, and mu_1(x)=mu_0(x)+tau(x).
+# In HD10, X6,...,X10 do not enter these functions but may be correlated with X1:5.
+# True propensity and treatment-specific outcome means used by the simulator
+# and by the oracle nuisance learner.
+sim_nuisance <- function(X, beta, alternative_type, sim_scenario) {
+  log_odds <- -0.4*X$X1 + 0.1*X$X1*X$X2
+  odds <- exp(log_odds)
+  gn <- odds / (1 + odds)
+  Q0n <- X$X1*X$X2 + 2*X$X2^2 - X$X1
 
-
-### Input ######################################################################
-
-## n - sample size
-## sigma - correlatin between covariates
-## beta - coefficient of X1 (which is a covariate whose importance we are testing in the simulation study) 
-# in the in the partially linear model generating tau (treatment effect). Parameter beta controls variable importance of X1.
-## alternative type - specifies form of tau, i.e. treatment effect function, and sets the alternative type (eithr "smooth" or "rough")
-## sim_scenario - sets the dimensionality of the covariates in a given set-up. We considered four set-ups:
-# "reduced" (X_dim = 3), "regular" (X_dim = 5), "HD10" (X_dim = 10) and "HD" (X_dim = 20).
-
-################################################################################
-
-sim.data = function(n, sigma, beta, alternative_type, sim_scenario){
-  
-  # Define the function to for the rough alternative 
-  g = function(X){return(sin(5*pi*X))}
-  
-  if (sim_scenario == "reduced"){
-    
-    # Number of covariates in the simulation setting
-    X_dim <- 3
-    
-    # Simulate covariates and treatment variable
-    X <- as.data.frame(rCopula(n, normalCopula(sigma, dim = X_dim)))
-    names(X) <- c("X1","X2","X3")
-    
-    # Treatment variable
-    A <- rbinom(n, size=1, exp(-0.4*X$X1+0.1*X$X1*X$X2)/(1+exp(-0.4*X$X1+0.1*X$X1*X$X2)))
-    
-    # Conditional Average Treatment Effect (CATE) function
-    if(alternative_type=="smooth"){
-      # Smooth alternative
-      tau <- beta * X$X1 
-    } else {
-      # Rough alternative (g rough function)
-      tau <- beta * g(X$X1) 
-    }
-    
-    # Simulate the outcome variable
-    Y <- rnorm(n, mean = X$X1*X$X2+2*X$X2^2-X$X1 + A*tau, sd = 1)
-    
-  } else if (sim_scenario == "regular"){
-    
-    # Number of covariates in the simulation setting
-    X_dim <- 5
-    
-    # Function used for generating CATE function tau 
-    f = function(X2,X3,X4,X5){(X2^2 + X3 - 2*X3*X4 + 4*(X5))/5}
-    
-    # Simulate covariates and treatment variable
-    X <- as.data.frame(rCopula(n, normalCopula(sigma, dim = X_dim)))
-    names(X) <- c("X1","X2","X3","X4","X5")
-    
-    # Treatment variable
-    A <- rbinom(n, size=1, exp(-0.4*X$X1+0.1*X$X1*X$X2)/(1+exp(-0.4*X$X1+0.1*X$X1*X$X2)))
-    
-    # CATE function
-    if(alternative_type=="smooth"){
-      # Smooth alternative
-      tau <- beta * X$X1 + f(X$X2,X$X3,X$X4,X$X5) 
-    } else {
-      # Rough alternative (g rough function)
-      tau <- beta * g(X$X1) + f(X$X2,X$X3,X$X4,X$X5) 
-    }
-    
-    # Simulate the outcome variable
-    Y <- rnorm(n, mean = X$X1*X$X2+2*X$X2^2-X$X1 + A*tau, sd = 1)
-    
-  } else if (sim_scenario == "HD10"){
-    
-    # Number of covariates in the simulation setting
-    X_dim <- 10
-    
-    # Function used for generating CATE function tau
-    f = function(X2,X3,X4,X5){(X2^2 + X3 - 2*X3*X4 + 4*(X5))/5}
-    
-    # Simulate covariates and treatment variable
-    X <- as.data.frame(rCopula(n, normalCopula(sigma, dim = X_dim)))
-    names(X) <- c("X1","X2","X3","X4","X5","X6","X7","X8","X9","X10")
-    
-    # Treatment variable
-    A <- rbinom(n, size=1, exp(-0.4*X$X1+0.1*X$X1*X$X2)/(1+exp(-0.4*X$X1+0.1*X$X1*X$X2)))
-    
-    # Form of CATE function
-    if(alternative_type=="smooth"){
-      # Smooth alternative
-      tau <- beta * X$X1 + f(X$X2,X$X3,X$X4,X$X5) 
-    } else {
-      # Rough alternative (g rough function)
-      tau <- beta * g(X$X1) + f(X$X2,X$X3,X$X4,X$X5) 
-    }
-    
-    # Simulate the outcome variable
-    Y <- rnorm(n, mean = X$X1*X$X2+2*X$X2^2-X$X1 + A*tau, sd = 1)
-    
-  } else if (sim_scenario == "HD"){
-    
-    # Number of covariates in the simulation setting
-    X_dim <- 20
-    
-    # Function used for generating CATE function tau  
-    f = function(X2,X3,X4,X5){(X2^2 + X3 - 2*X3*X4 + 4*(X5))/5}
-    
-    # Simulate covariates and treatment variable
-    X <- as.data.frame(rCopula(n, normalCopula(sigma, dim = X_dim)))
-    names(X) <- c("X1","X2","X3","X4","X5","X6","X7","X8","X9","X10","X11","X12","X13","X14","X15","X16","X17","X18","X19","X20")
-    
-    # Treatment variable
-    A <- rbinom(n, size=1, exp(-0.4*X$X1+0.1*X$X1*X$X2)/(1+exp(-0.4*X$X1+0.1*X$X1*X$X2)))
-    
-    # CATE function
-    if(alternative_type=="smooth"){
-      # Smooth alternative
-      tau <- beta * X$X1 + f(X$X2,X$X3,X$X4,X$X5) 
-    } else {
-      # Rough alternative (g rough function)
-      tau <- beta * g(X$X1) + f(X$X2,X$X3,X$X4,X$X5) 
-    }
-    
-    # Simulate the outcome variable
-    Y <- rnorm(n, mean = X$X1*X$X2+2*X$X2^2-X$X1 + A*tau, sd = 1)
-    
+  tau <- if (alternative_type == "smooth") beta*X$X1 else beta*sin(5*pi*X$X1)
+  if (sim_scenario != "reduced") {
+    tau <- tau + (X$X2^2 + X$X3 - 2*X$X3*X$X4 + 4*X$X5)/5
   }
-  
-  return(list(X=X,A=A,Y=Y, tau=tau))
-  
+  list(gn=gn, Q0n=Q0n, Q1n=Q0n+tau, tau=tau)
+}
+
+sim.data <- function(n, sigma, beta, alternative_type, sim_scenario) {
+  X_dim <- switch(sim_scenario, reduced=3L, regular=5L, HD10=10L, HD=20L)
+  if (is.null(X_dim)) stop("Unknown sim_scenario")
+  X <- as.data.frame(copula::rCopula(n, copula::normalCopula(sigma, dim=X_dim)))
+  names(X) <- paste0("X", seq_len(X_dim))
+
+  truth <- sim_nuisance(X, beta, alternative_type, sim_scenario)
+  A <- rbinom(n, size=1, prob=truth$gn)
+  Y <- rnorm(n, mean=truth$Q0n + A*truth$tau, sd=1)
+  list(X=X, A=A, Y=Y, tau=truth$tau)
 }
