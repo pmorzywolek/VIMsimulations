@@ -27,5 +27,13 @@ This repository contains **R code** for reproducing the simulation experiments a
 - **`Empirical_example/plot_empirical.R`**  
   Generates figures displaying global variable importance estimates and simultaneous confidence bands for local variable importance measures.
 
+## Running the analyses
 
+- Open the repository as an RStudio project.
+- Open `VIM_simulations_main.R` or `Empirical_example/run_empirical.R`.
+- Set the working directory to the source file location and adjust the analysis settings at the top of the script.
+
+Missing R packages are installed automatically. The empirical analysis uses synthetic data, which are generated automatically if not already available.
+
+The plotting scripts use the saved numerical results without repeating the estimation procedure.
 
