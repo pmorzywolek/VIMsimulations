@@ -37,3 +37,6 @@ Missing R packages are installed automatically. The empirical analysis uses synt
 
 The plotting scripts use the saved numerical results without repeating the estimation procedure.
 
+## License
+
+This repository is licensed under the MIT License.
